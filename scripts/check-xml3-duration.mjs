@@ -38,6 +38,7 @@ import {
   addBedWarnings,
   findIcd9Mapping,
   auditXml1Icd9Warnings,
+  isPtttGroup,
 } from "../src/lib/xml3-duration.ts";
 import { createDuplicateMachineWorkbook, createBedSharingWorkbook } from "../src/lib/export.ts";
 import {
@@ -2416,8 +2417,17 @@ const mapTest = findIcd9Mapping("01.0115.0297");
 assert.ok(mapTest);
 assert.equal(mapTest.maIcd9, "88.73");
 
-// 30.1 XML3 thiếu MA_PTTT_QT cho DVKT thuộc danh mục
-const rIcd9Missing = evaluateRecord({
+// 30.1 Kiểm tra helper isPtttGroup: Chỉ nhóm 8 (08) và 18 được tính là phẫu thuật, thủ thuật
+assert.equal(isPtttGroup("8"), true);
+assert.equal(isPtttGroup("08"), true);
+assert.equal(isPtttGroup("18"), true);
+assert.equal(isPtttGroup("2"), false);
+assert.equal(isPtttGroup("4"), false);
+assert.equal(isPtttGroup("1"), false);
+assert.equal(isPtttGroup(undefined), false);
+
+// 30.2 Mặc định onlyPtttIcd9 = true: Nhóm khác 8 và 18 (như nhóm 2 CĐHA) KHÔNG bị cảnh báo thiếu MA_PTTT_QT
+const rIcd9Group2Default = evaluateRecord({
   fileName: "test.xml",
   table: "XML3",
   MA_LK: "LK-ICD9-01",
@@ -2443,23 +2453,91 @@ const rIcd9Missing = evaluateRecord({
   TT_THAU: "",
   MA_PTTT_QT: "",
 });
-assert.equal(rIcd9Missing.hasIcd9Warning, true);
-assert.equal(rIcd9Missing.suggestedIcd9, "88.73");
-assert.ok(rIcd9Missing.icd9WarningMessage.includes("88.73"));
+assert.equal(rIcd9Group2Default.hasIcd9Warning, false, "Nhóm 2 mặc định không cảnh báo ICD9");
 
-// 30.2 XML3 đã điền MA_PTTT_QT đầy đủ chuẩn
+// 30.3 Khi tắt tùy chọn onlyPtttIcd9 = false: Nhóm 2 CĐHA sẽ được rà soát và cảnh báo
+const rIcd9Group2All = evaluateRecord(
+  {
+    fileName: "test.xml",
+    table: "XML3",
+    MA_LK: "LK-ICD9-01",
+    MA_BN: "BN-01",
+    HO_TEN: "BỆNH NHÂN A",
+    STT: "1",
+    MA_DICH_VU: "01.0115.0297",
+    MA_VAT_TU: "",
+    TEN_DICH_VU: "Siêu âm nội soi phế quản ống mềm",
+    TEN_VAT_TU: "",
+    MA_NHOM: "2",
+    MA_KHOA: "K01",
+    MA_GIUONG: "",
+    MA_BAC_SI: "BS01",
+    NGUOI_THUC_HIEN: "BS A",
+    MA_BENH: "J18.0",
+    MA_BENH_YHCT: "",
+    NGAY_YL: "202611240900",
+    NGAY_TH_YL: "202611240905",
+    NGAY_KQ: "202611240930",
+    MA_MAY: "",
+    MA_HIEU_SP: "",
+    TT_THAU: "",
+    MA_PTTT_QT: "",
+  },
+  "test.xml",
+  new Map(),
+  DEFAULT_MANDATORY_MACHINE_SERVICES,
+  undefined,
+  undefined,
+  { onlyPtttIcd9: false },
+);
+assert.equal(rIcd9Group2All.hasIcd9Warning, true);
+assert.equal(rIcd9Group2All.suggestedIcd9, "88.73");
+assert.ok(rIcd9Group2All.icd9WarningMessage.includes("88.73"));
+
+// 30.4 Dịch vụ thuộc nhóm 8 (Phẫu thuật) hoặc nhóm 18 (Thủ thuật) thiếu MA_PTTT_QT: Luôn cảnh báo
+const rIcd9PtttMissing = evaluateRecord({
+  fileName: "test.xml",
+  table: "XML3",
+  MA_LK: "LK-ICD9-01",
+  MA_BN: "BN-01",
+  HO_TEN: "BỆNH NHÂN A",
+  STT: "2",
+  MA_DICH_VU: "01.0115.0297",
+  MA_VAT_TU: "",
+  TEN_DICH_VU: "Siêu âm nội soi phế quản ống mềm",
+  TEN_VAT_TU: "",
+  MA_NHOM: "8",
+  MA_KHOA: "K01",
+  MA_GIUONG: "",
+  MA_BAC_SI: "BS01",
+  NGUOI_THUC_HIEN: "BS A",
+  MA_BENH: "J18.0",
+  MA_BENH_YHCT: "",
+  NGAY_YL: "202611240900",
+  NGAY_TH_YL: "202611240905",
+  NGAY_KQ: "202611240930",
+  MA_MAY: "",
+  MA_HIEU_SP: "",
+  TT_THAU: "",
+  MA_PTTT_QT: "",
+});
+assert.equal(rIcd9PtttMissing.hasIcd9Warning, true);
+assert.equal(rIcd9PtttMissing.suggestedIcd9, "88.73");
+assert.ok(rIcd9PtttMissing.icd9WarningMessage.includes("88.73"));
+
+// 30.5 XML3 đã điền MA_PTTT_QT đầy đủ chuẩn -> Không cảnh báo
 const rIcd9Valid = evaluateRecord({
   fileName: "test.xml",
   table: "XML3",
   MA_LK: "LK-ICD9-01",
   MA_BN: "BN-01",
   HO_TEN: "BỆNH NHÂN A",
-  STT: "1",
+  STT: "3",
   MA_DICH_VU: "01.0115.0297",
   MA_VAT_TU: "",
   TEN_DICH_VU: "Siêu âm nội soi phế quản ống mềm",
   TEN_VAT_TU: "",
-  MA_NHOM: "2",
+  MA_NHOM: "8",
   MA_KHOA: "K01",
   MA_GIUONG: "",
   MA_BAC_SI: "BS01",
@@ -2476,7 +2554,7 @@ const rIcd9Valid = evaluateRecord({
 });
 assert.equal(rIcd9Valid.hasIcd9Warning, false);
 
-// 30.3 XML1 tổng hợp chuỗi mã ICD-9-CM từ XML3
+// 30.6 XML1 tổng hợp chuỗi mã ICD-9-CM:
 const mockIcd9Patients = new Map([
   [
     "LK-ICD9-01",
@@ -2491,15 +2569,32 @@ const mockIcd9Patients = new Map([
       MA_DOITUONG_KCB: "1.15",
       MA_BENH_CHINH: "J18.0",
       MA_BENH_KT: "",
-      MA_PTTT_QT: "", // Thiếu chuỗi ICD-9-CM
+      MA_PTTT_QT: "",
     },
   ],
 ]);
-const xml1Icd9Warnings = auditXml1Icd9Warnings(mockIcd9Patients, [rIcd9Missing]);
-assert.equal(xml1Icd9Warnings.length, 1);
-assert.equal(xml1Icd9Warnings[0].suggestedCode, "88.73");
-assert.ok(xml1Icd9Warnings[0].message.includes("88.73"));
+
+// Khi bệnh nhân chỉ có bản ghi nhóm 2 và onlyPtttIcd9 = true (mặc định): XML1 KHÔNG cảnh báo thiếu
+const xml1Icd9Group2Default = auditXml1Icd9Warnings(mockIcd9Patients, [rIcd9Group2Default]);
+assert.equal(
+  xml1Icd9Group2Default.length,
+  0,
+  "XML1 mặc định không cảnh báo khi chỉ có nhóm khác 8/18",
+);
+
+// Khi tắt tùy chọn (onlyPtttIcd9: false): XML1 có cảnh báo từ nhóm 2
+const xml1Icd9Group2All = auditXml1Icd9Warnings(mockIcd9Patients, [rIcd9Group2Default], {
+  onlyPtttIcd9: false,
+});
+assert.equal(xml1Icd9Group2All.length, 1);
+assert.equal(xml1Icd9Group2All[0].suggestedCode, "88.73");
+
+// Khi bệnh nhân có dịch vụ nhóm 8 (hoặc 18) và onlyPtttIcd9 = true (mặc định): XML1 CÓ cảnh báo
+const xml1Icd9Pttt = auditXml1Icd9Warnings(mockIcd9Patients, [rIcd9PtttMissing]);
+assert.equal(xml1Icd9Pttt.length, 1);
+assert.equal(xml1Icd9Pttt[0].suggestedCode, "88.73");
+assert.ok(xml1Icd9Pttt[0].message.includes("88.73"));
 
 console.log(
-  "All tests passed: XML1 CCCD validation, Z00.0 & Z30.1 validation, XML3 duplicate machine time validation, XML7 NGOAITRU_TUNGAY < NGAY_RA validation (+1 day suggestion), duplicate machine excel export, KT251 bed sharing & multi-day & minute duplicate validation & workbook export, warning colors & column filter/sort helpers, TT01 Appendix 2 & QĐ 3276 MA_DOITUONG_KCB validation, TT12 Bảng 6 machine catalog audit, TT12 Bảng 1 multi-department ';' validation, interval overlap detection, Vietnamese tone search, and ICD-9-CM Volume 3 (XML1 & XML3 MA_PTTT_QT) audit: OK",
+  "All tests passed: XML1 CCCD validation, Z00.0 & Z30.1 validation, XML3 duplicate machine time validation, XML7 NGOAITRU_TUNGAY < NGAY_RA validation (+1 day suggestion), duplicate machine excel export, KT251 bed sharing & multi-day & minute duplicate validation & workbook export, warning colors & column filter/sort helpers, TT01 Appendix 2 & QĐ 3276 MA_DOITUONG_KCB validation, TT12 Bảng 6 machine catalog audit, TT12 Bảng 1 multi-department ';' validation, interval overlap detection, Vietnamese tone search, and ICD-9-CM Volume 3 (onlyPtttIcd9 group 8 & 18 audit) OK",
 );

@@ -318,6 +318,7 @@ type SummaryFocus =
 
 const CHECK_TIME_OVERLAP_STORAGE_KEY = "nsn-xmlcheck-check-time-overlap";
 const CHECK_MA_BENH_KT_STORAGE_KEY = "nsn-xmlcheck-check-ma-benh-kt-doi-tuong";
+const ONLY_PTTT_ICD9_STORAGE_KEY = "nsn-xmlcheck-only-pttt-icd9";
 
 export function HomePage() {
   const [view, setView] = useState<View>("checker");
@@ -340,6 +341,14 @@ export function HomePage() {
       return saved !== null ? JSON.parse(saved) : false;
     } catch {
       return false;
+    }
+  });
+  const [onlyPtttIcd9, setOnlyPtttIcd9] = useState<boolean>(() => {
+    try {
+      const saved = localStorage.getItem(ONLY_PTTT_ICD9_STORAGE_KEY);
+      return saved !== null ? JSON.parse(saved) : true;
+    } catch {
+      return true;
     }
   });
   const [patientQuery, setPatientQuery] = useState("");
@@ -858,7 +867,7 @@ export function HomePage() {
         drugRules,
         machineRules,
         undefined,
-        { checkTimeOverlap, groupCodes, checkMaBenhKtForDoiTuong },
+        { checkTimeOverlap, groupCodes, checkMaBenhKtForDoiTuong, onlyPtttIcd9 },
       );
       setSummaryFocus("warnings");
       setAlertTab("XML3");
@@ -894,7 +903,7 @@ export function HomePage() {
           nextDrugRules,
           nextMachineRules,
           undefined,
-          { checkTimeOverlap, groupCodes, checkMaBenhKtForDoiTuong },
+          { checkTimeOverlap, groupCodes, checkMaBenhKtForDoiTuong, onlyPtttIcd9 },
         ),
       );
     } finally {
@@ -917,6 +926,7 @@ export function HomePage() {
             checkTimeOverlap: nextChecked,
             groupCodes,
             checkMaBenhKtForDoiTuong,
+            onlyPtttIcd9,
           }),
         );
       } finally {
@@ -940,6 +950,31 @@ export function HomePage() {
             checkTimeOverlap,
             groupCodes,
             checkMaBenhKtForDoiTuong: nextChecked,
+            onlyPtttIcd9,
+          }),
+        );
+      } finally {
+        setBusy(false);
+      }
+    }
+  }
+
+  async function handleOnlyPtttIcd9Change(nextChecked: boolean) {
+    setOnlyPtttIcd9(nextChecked);
+    try {
+      localStorage.setItem(ONLY_PTTT_ICD9_STORAGE_KEY, JSON.stringify(nextChecked));
+    } catch {
+      // ignore
+    }
+    if (files.length > 0) {
+      setBusy(true);
+      try {
+        setAnalysis(
+          await analyzeXml3Files(files, serviceRules, drugRules, machineRules, undefined, {
+            checkTimeOverlap,
+            groupCodes,
+            checkMaBenhKtForDoiTuong,
+            onlyPtttIcd9: nextChecked,
           }),
         );
       } finally {
@@ -958,6 +993,7 @@ export function HomePage() {
             checkTimeOverlap,
             groupCodes: nextGroupCodes,
             checkMaBenhKtForDoiTuong,
+            onlyPtttIcd9,
           }),
         );
       } finally {
@@ -1379,6 +1415,8 @@ export function HomePage() {
             onCheckTimeOverlapChange={handleCheckTimeOverlapChange}
             checkMaBenhKtForDoiTuong={checkMaBenhKtForDoiTuong}
             onCheckMaBenhKtChange={handleCheckMaBenhKtChange}
+            onlyPtttIcd9={onlyPtttIcd9}
+            onOnlyPtttIcd9Change={handleOnlyPtttIcd9Change}
             onPatientQueryChange={setPatientQuery}
             onAlertTabChange={setAlertTab}
             onSummaryFocus={focusSummary}
@@ -1716,6 +1754,8 @@ function CheckerView({
   onCheckTimeOverlapChange,
   checkMaBenhKtForDoiTuong,
   onCheckMaBenhKtChange,
+  onlyPtttIcd9,
+  onOnlyPtttIcd9Change,
   onPatientQueryChange,
   onAlertTabChange,
   onSummaryFocus,
@@ -1770,6 +1810,8 @@ function CheckerView({
   onCheckTimeOverlapChange: (checked: boolean) => void;
   checkMaBenhKtForDoiTuong?: boolean;
   onCheckMaBenhKtChange: (checked: boolean) => void;
+  onlyPtttIcd9?: boolean;
+  onOnlyPtttIcd9Change?: (checked: boolean) => void;
   onPatientQueryChange: (value: string) => void;
   onAlertTabChange: (value: AlertTab) => void;
   onSummaryFocus: (value: SummaryFocus) => void;
@@ -2696,6 +2738,39 @@ function CheckerView({
                         <b>1.7</b> (trẻ sơ sinh) sẽ chỉ căn cứ trên cột <b>MA_BENH_CHINH</b> của
                         XML1. Tích chọn ô này nếu muốn mở rộng kiểm tra cả các mã bệnh kèm theo
                         (MA_BENH_KT / MA_BENHKEMTHEO).
+                      </p>
+                    </div>
+                  </label>
+                </div>
+
+                {/* Tùy chọn chỉ rà soát & gán ICD-9-CM cho nhóm Phẫu thuật (8) & Thủ thuật (18) */}
+                <div className="rounded-2xl border border-emerald-300 bg-emerald-50/80 p-3.5 shadow-2xs transition hover:bg-emerald-50">
+                  <label className="flex cursor-pointer items-start gap-3 select-none">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(onlyPtttIcd9)}
+                      onChange={(e) => onOnlyPtttIcd9Change?.(e.target.checked)}
+                      className="mt-1 h-4 w-4 rounded accent-emerald-600 focus:ring-emerald-500 cursor-pointer"
+                    />
+                    <div className="flex-1">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="font-bold text-xs text-slate-900 flex items-center gap-1.5">
+                          <span>🩺</span>
+                          <span>
+                            Chỉ rà soát & gán ICD-9-CM (MA_PTTT_QT) cho nhóm Phẫu thuật (8) & Thủ
+                            thuật (18)
+                          </span>
+                        </span>
+                        <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800 border border-emerald-300">
+                          MẶC ĐỊNH BẬT
+                        </span>
+                      </div>
+                      <p className="mt-1 text-[11px] text-slate-600 leading-relaxed">
+                        Theo hướng dẫn của Bộ Y tế (QĐ 4440/QĐ-BYT & QĐ 130), cột <b>MA_PTTT_QT</b>{" "}
+                        chỉ ghi trong trường hợp người bệnh có thực hiện phẫu thuật, thủ thuật. Khi
+                        bật, hệ thống chỉ kiểm tra cảnh báo và tổng hợp ICD-9-CM từ các dịch vụ
+                        thuộc nhóm <b>8 (Phẫu thuật)</b> và <b>18 (Thủ thuật)</b> trong XML3 và
+                        XML1, bỏ qua các nhóm khác (CĐHA, Xét nghiệm...).
                       </p>
                     </div>
                   </label>

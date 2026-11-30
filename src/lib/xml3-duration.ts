@@ -1400,11 +1400,16 @@ export function readXml1Warnings(
 export function auditXml1Icd9Warnings(
   patients: ReadonlyMap<string, PatientInfo> | PatientInfo[],
   xml3Records: Xml3Record[],
+  options?: {
+    onlyPtttIcd9?: boolean;
+  },
 ): ValidationWarning[] {
   const warnings: ValidationWarning[] = [];
   const patientMap = Array.isArray(patients)
     ? new Map(patients.map((p) => [p.MA_LK, p]))
     : patients;
+
+  const onlyPttt = options?.onlyPtttIcd9 ?? true;
 
   // Gom các bản ghi XML3 theo MA_LK
   const xml3ByMaLk = new Map<string, Xml3Record[]>();
@@ -1422,6 +1427,9 @@ export function auditXml1Icd9Warnings(
     // Tìm tất cả các mã ICD-9-CM từ các DVKT trong XML3
     const icd9Codes: string[] = [];
     for (const r of pXml3List) {
+      if (onlyPttt && !isPtttGroup(r.MA_NHOM)) {
+        continue;
+      }
       const map = findIcd9Mapping(r.MA_DICH_VU);
       if (map && map.maIcd9) {
         icd9Codes.push(map.maIcd9.trim());
@@ -1780,6 +1788,9 @@ function readXml3Records(
   mandatoryMachineRules: ReadonlyMap<string, MachineServiceRule> = DEFAULT_MANDATORY_MACHINE_MAP,
   tt12Catalogs?: Record<string, Tt12UnitData>,
   applicableGroupCodes?: ReadonlyArray<string> | ReadonlySet<string>,
+  options?: {
+    onlyPtttIcd9?: boolean;
+  },
 ): Xml3Record[] {
   const detailTagCandidates = ["CHI_TIET_DVKT", "CHI_TIET_VTYT", "CHI_TIET"];
   let detailElements: Element[] = [];
@@ -1831,6 +1842,7 @@ function readXml3Records(
       mandatoryMachineRules,
       unitData,
       applicableGroupCodes,
+      options,
     );
     return withPatientInfo(record, patients);
   });
@@ -3158,6 +3170,15 @@ export function isDurationCheckApplicableGroup(
   return DEFAULT_GROUP_CODES.includes(clean as (typeof DEFAULT_GROUP_CODES)[number]);
 }
 
+/**
+ * Kiểm tra xem mã nhóm có phải là Phẫu thuật (8, 08) hoặc Thủ thuật (18) theo quy định hay không
+ */
+export function isPtttGroup(groupCode: string | undefined): boolean {
+  if (!groupCode) return false;
+  const clean = String(groupCode).trim();
+  return clean === "8" || clean === "08" || clean === "18";
+}
+
 export function evaluateRecord(
   fields: Record<Xml3Field, string> & {
     MA_BN?: string;
@@ -3171,6 +3192,9 @@ export function evaluateRecord(
     | ReadonlyArray<MachineServiceRule> = DEFAULT_MANDATORY_MACHINE_MAP,
   tt12UnitData?: Tt12UnitData,
   applicableGroupCodes?: ReadonlyArray<string> | ReadonlySet<string>,
+  options?: {
+    onlyPtttIcd9?: boolean;
+  },
 ): Xml3Record {
   const durationMinutes = minutesBetween(fields.NGAY_TH_YL, fields.NGAY_KQ);
   const serviceRule = serviceRules.get(fields.MA_DICH_VU.trim());
@@ -3323,26 +3347,33 @@ export function evaluateRecord(
   }
 
   // Rà soát danh mục kỹ thuật ánh xạ ICD-9-CM (Phụ lục 3 TT 21/2020/TT-BYT)
+  // Quy ước cột MA_PTTT_QT theo QĐ 4440/QĐ-BYT & QĐ 130: Chỉ ghi trong trường hợp người bệnh có thực hiện phẫu thuật, thủ thuật.
+  // Khi tùy chọn onlyPtttIcd9 được bật (mặc định), chỉ rà soát đối với nhóm 8 (Phẫu thuật) và nhóm 18 (Thủ thuật).
   const rawPtttQt = (
     fields.MA_PTTT_QT ||
     (fields as Record<string, string>).MA_PTTT_QT ||
     ""
   ).trim();
-  const icd9Map = findIcd9Mapping(fields.MA_DICH_VU);
+  const onlyPttt = options?.onlyPtttIcd9 ?? true;
+  const isPttt = isPtttGroup(groupCode);
+
   let hasIcd9Warning = false;
   let suggestedIcd9 = "";
   let icd9WarningMessage = "";
 
-  if (icd9Map) {
-    suggestedIcd9 = icd9Map.maIcd9;
-    if (!rawPtttQt) {
-      hasIcd9Warning = true;
-      icd9WarningMessage = `XML 3. Chi tiết thứ ${fields.STT || "1"}: Dịch vụ kỹ thuật [${fields.MA_DICH_VU} - ${fields.TEN_DICH_VU}] thuộc danh mục ánh xạ ICD-9-CM tương ứng mã [${icd9Map.maIcd9} - ${icd9Map.tenIcd9}], nhưng trường MA_PTTT_QT trong XML3 đang để trống.`;
-    } else {
-      const currentCodes = rawPtttQt.split(";").map((c) => c.trim().toUpperCase());
-      if (!currentCodes.includes(icd9Map.maIcd9.trim().toUpperCase())) {
+  if (!onlyPttt || isPttt) {
+    const icd9Map = findIcd9Mapping(fields.MA_DICH_VU);
+    if (icd9Map) {
+      suggestedIcd9 = icd9Map.maIcd9;
+      if (!rawPtttQt) {
         hasIcd9Warning = true;
-        icd9WarningMessage = `XML 3. Chi tiết thứ ${fields.STT || "1"}: Dịch vụ kỹ thuật [${fields.MA_DICH_VU} - ${fields.TEN_DICH_VU}] thuộc danh mục ánh xạ ICD-9-CM tương ứng mã [${icd9Map.maIcd9} - ${icd9Map.tenIcd9}], nhưng trường MA_PTTT_QT đang là '${rawPtttQt}'.`;
+        icd9WarningMessage = `XML 3. Chi tiết thứ ${fields.STT || "1"}: Dịch vụ kỹ thuật [${fields.MA_DICH_VU} - ${fields.TEN_DICH_VU}] thuộc danh mục ánh xạ ICD-9-CM tương ứng mã [${icd9Map.maIcd9} - ${icd9Map.tenIcd9}], nhưng trường MA_PTTT_QT trong XML3 đang để trống.`;
+      } else {
+        const currentCodes = rawPtttQt.split(";").map((c) => c.trim().toUpperCase());
+        if (!currentCodes.includes(icd9Map.maIcd9.trim().toUpperCase())) {
+          hasIcd9Warning = true;
+          icd9WarningMessage = `XML 3. Chi tiết thứ ${fields.STT || "1"}: Dịch vụ kỹ thuật [${fields.MA_DICH_VU} - ${fields.TEN_DICH_VU}] thuộc danh mục ánh xạ ICD-9-CM tương ứng mã [${icd9Map.maIcd9} - ${icd9Map.tenIcd9}], nhưng trường MA_PTTT_QT đang là '${rawPtttQt}'.`;
+        }
       }
     }
   }
@@ -3698,6 +3729,9 @@ export async function parseXml3FromExcel(
   mandatoryMachineRules: ReadonlyMap<string, MachineServiceRule> = DEFAULT_MANDATORY_MACHINE_MAP,
   tt12Catalogs?: Record<string, Tt12UnitData>,
   applicableGroupCodes?: ReadonlyArray<string> | ReadonlySet<string>,
+  options?: {
+    onlyPtttIcd9?: boolean;
+  },
 ): Promise<{
   records: Xml3Record[];
   patients: Map<string, PatientInfo>;
@@ -3842,6 +3876,7 @@ export async function parseXml3FromExcel(
       mandatoryMachineRules,
       unitData,
       applicableGroupCodes,
+      options,
     );
     if (patient) {
       record.patient = patient;
@@ -3867,6 +3902,7 @@ export async function analyzeXml3File(
     checkTimeOverlap?: boolean;
     groupCodes?: string[];
     checkMaBenhKtForDoiTuong?: boolean;
+    onlyPtttIcd9?: boolean;
   },
 ): Promise<Xml3Analysis> {
   const text = await file.text();
@@ -3919,6 +3955,7 @@ export async function analyzeXml3File(
         mandatoryMachineRules,
         loadedTt12,
         options?.groupCodes,
+        options,
       ),
     );
   }
@@ -3934,6 +3971,7 @@ export async function analyzeXml3File(
         mandatoryMachineRules,
         loadedTt12,
         options?.groupCodes,
+        options,
       ),
     );
   }
@@ -3971,7 +4009,7 @@ export async function analyzeXml3File(
   const warnings = records.filter(isWarning);
   const xml3Warnings = warnings.map(toXml3Warning);
   const xml4Warnings = createXml4Warnings(records, xml4Records, patients);
-  const xml1Icd9List = auditXml1Icd9Warnings(patients, records);
+  const xml1Icd9List = auditXml1Icd9Warnings(patients, records, options);
   for (const w of xml1Icd9List) {
     if (!xml1Warnings.some((xw) => xw.MA_LK === w.MA_LK && xw.MA_DICH_VU === w.MA_DICH_VU)) {
       xml1Warnings.push(w);
@@ -4032,6 +4070,7 @@ export async function analyzeXml3Files(
     checkTimeOverlap?: boolean;
     groupCodes?: string[];
     checkMaBenhKtForDoiTuong?: boolean;
+    onlyPtttIcd9?: boolean;
   },
 ): Promise<BatchAnalysis> {
   const allRecords: Xml3Record[] = [];
@@ -4077,6 +4116,7 @@ export async function analyzeXml3Files(
           mandatoryMachineMap,
           loadedTt12,
           options?.groupCodes,
+          options,
         );
         tableFiles += parsedExcel.tableFiles;
         allRecords.push(...parsedExcel.records);
@@ -4280,7 +4320,7 @@ export async function analyzeXml3Files(
   }
 
   const xml4Warnings = createXml4Warnings(allRecords, xml4Records, sharedPatients);
-  const batchXml1Icd9Warnings = auditXml1Icd9Warnings(sharedPatients, allRecords);
+  const batchXml1Icd9Warnings = auditXml1Icd9Warnings(sharedPatients, allRecords, options);
   for (const w of batchXml1Icd9Warnings) {
     if (!xml1Warnings.some((xw) => xw.MA_LK === w.MA_LK && xw.MA_DICH_VU === w.MA_DICH_VU)) {
       xml1Warnings.push(w);

@@ -2,12 +2,22 @@ export const APP_META = {
   name: "NsN_XMLcheck",
   title: "NsN_XMLcheck",
   description: "Tổng hợp công cụ xử lý XML_Namns",
-  version: "2.26.7",
-  date: "2026-11-28",
+  version: "2.26.8",
+  date: "2026-11-30",
   author: "Nguyễn Sơn Nam (Nsnnam)",
   github: "https://github.com/Nsnnam/xml3-duration-checker",
   timezone: "Asia/Ho_Chi_Minh",
   changelog: [
+    {
+      version: "2.26.8",
+      date: "2026-11-30",
+      changes: [
+        "Thêm tùy chọn 'Chỉ rà soát & gán ICD-9-CM (MA_PTTT_QT) cho nhóm Phẫu thuật (8) & Thủ thuật (18)' (MẶC ĐỊNH BẬT) theo đúng hướng dẫn của Bộ Y tế (QĐ 4440/QĐ-BYT & QĐ 130).",
+        "Trên bảng XML3: Chỉ rà soát và cảnh báo cột MA_PTTT_QT cho các dịch vụ thuộc nhóm 8 (Phẫu thuật) và nhóm 18 (Thủ thuật). Các nhóm kỹ thuật khác (CĐHA nhóm 4, Xét nghiệm nhóm 1, Thăm dò chức năng nhóm 5...) được bỏ qua khi tùy chọn bật.",
+        "Trên bảng XML1: Chỉ tổng hợp chuỗi mã ICD-9-CM và cảnh báo trường MA_PTTT_QT từ các DVKT thuộc nhóm 8 và 18. Nếu hồ sơ không có DVKT nhóm 8/18 thì không cảnh báo thiếu MA_PTTT_QT.",
+        "Tích hợp tùy chọn trực tiếp vào vùng cấu hình rút gọn, tự động ghi nhớ trạng thái (localStorage) và tự động phân tích lại dữ liệu ngay khi chuyển đổi tùy chọn.",
+      ],
+    },
     {
       version: "2.26.7",
       date: "2026-11-28",
