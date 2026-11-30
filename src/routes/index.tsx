@@ -4865,16 +4865,30 @@ function extractSuggestedDoiTuongKcb(warning: ValidationWarning): {
     };
   }
 
-  // Nếu là trẻ sơ sinh -> gợi ý 1.7
+  // Nếu khai 1.7 nhưng không hợp lệ (ngày sinh không trùng ngày vào viện) -> gợi ý về 1.15
   if (
-    warning.message.includes("Trẻ sơ sinh") ||
-    warning.message.includes("trẻ sơ sinh") ||
-    warning.message.includes("1.7")
+    warning.message.includes("1.7") &&
+    (warning.message.includes("không hợp lệ") ||
+      warning.message.includes("KHÔNG TRÙNG") ||
+      warning.message.includes("không trùng"))
+  ) {
+    return {
+      code: "1.15",
+      reason: "Điều chỉnh về mã 1.15 theo QĐ 3276/QĐ-BYT (ngày sinh không trùng ngày vào viện)",
+    };
+  }
+
+  // Nếu là trẻ sơ sinh trùng ngày vào viện -> gợi ý 1.7
+  if (
+    warning.message.includes("TRÙNG với ngày vào viện") ||
+    warning.message.includes("trùng với ngày vào viện") ||
+    ((warning.message.includes("Trẻ sơ sinh") || warning.message.includes("trẻ sơ sinh")) &&
+      !warning.message.includes("KHÔNG TRÙNG"))
   ) {
     return {
       code: "1.7",
       reason:
-        "Điều chỉnh sang mã 1.7 theo QĐ 3276/QĐ-BYT (Trẻ sơ sinh điều trị ngay sau khi sinh ra)",
+        "Điều chỉnh sang mã 1.7 theo QĐ 3276/QĐ-BYT (Trẻ sơ sinh điều trị ngay sau khi sinh ra - có ngày sinh trùng ngày vào viện)",
     };
   }
   return null;

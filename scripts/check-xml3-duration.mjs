@@ -1997,10 +1997,12 @@ const mockDocDoiTuong = {
       createXml1DoiTuongElement("LK-DT-01", "1.15", "C50.1"),
       // BN khai 1.16 nhưng mã bệnh bình thường J00 -> Cảnh báo không thuộc Phụ lục II
       createXml1DoiTuongElement("LK-DT-02", "1.16", "J00"),
-      // Trẻ sơ sinh 5 ngày tuổi khai mã 1.1 -> Cảnh báo gợi ý đổi sang 1.7
-      createXml1DoiTuongElement("LK-DT-03", "1.1", "P07", "", "202611100000", "202611150800"),
-      // Trẻ > 28 ngày tuổi (60 ngày) khai mã 1.7 -> Cảnh báo quá 28 ngày tuổi
+      // Trẻ sơ sinh có ngày sinh trùng ngày vào viện (20261115) khai mã 1.1 -> Cảnh báo gợi ý đổi sang 1.7
+      createXml1DoiTuongElement("LK-DT-03", "1.1", "P07", "", "202611150200", "202611150800"),
+      // Trẻ sinh khác ngày vào viện (sinh 01/09, vào 01/11) khai mã 1.7 -> Cảnh báo không hợp lệ, gợi ý về 1.15
       createXml1DoiTuongElement("LK-DT-04", "1.7", "J20", "", "202609010000", "202611010800"),
+      // Trẻ sinh khác ngày vào viện (sinh 10/11, vào 15/11) khai mã 1.15 -> KHÔNG cảnh báo 1.7
+      createXml1DoiTuongElement("LK-DT-03B", "1.15", "J00", "", "202611100000", "202611150800"),
       // BN khai 1.16 đúng chuẩn với N18.5 -> Không có cảnh báo sai đối tượng
       createXml1DoiTuongElement("LK-DT-05", "1.16", "N18.5"),
       // BN cấp cứu khai mã đối tượng 2 có bệnh ung thư C50.1 -> Ưu tiên cấp cứu, KHÔNG cảnh báo đổi sang 1.16
@@ -2030,14 +2032,21 @@ assert.equal(wDt02.suggestedCode, "1.15");
 const wDt03 = dtWarnings.find((w) => w.MA_LK === "LK-DT-03");
 assert.ok(wDt03);
 assert.equal(getValidationWarningCategory(wDt03), "doiTuongKcb");
-assert.ok(wDt03.message.includes("Trẻ sơ sinh"));
+assert.ok(wDt03.message.includes("TRÙNG với ngày vào viện"));
 assert.ok(wDt03.message.includes("1.7"));
 assert.equal(wDt03.suggestedCode, "1.7");
 
 const wDt04 = dtWarnings.find((w) => w.MA_LK === "LK-DT-04");
 assert.ok(wDt04);
 assert.equal(getValidationWarningCategory(wDt04), "doiTuongKcb");
-assert.ok(wDt04.message.includes("đã quá 28 ngày"));
+assert.ok(wDt04.message.includes("KHÔNG TRÙNG với ngày vào viện"));
+assert.equal(wDt04.suggestedCode, "1.15");
+
+// LK-DT-03B: Ngày sinh khác ngày vào viện khai mã 1.15 -> Không bị gán cảnh báo 1.7
+assert.equal(
+  dtWarnings.some((w) => w.MA_LK === "LK-DT-03B" && w.MA_DICH_VU === "MA_DOITUONG_KCB"),
+  false,
+);
 
 // LK-DT-05: Hợp lệ -> Không có cảnh báo đối tượng KCB
 assert.equal(

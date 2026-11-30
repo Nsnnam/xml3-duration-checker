@@ -1280,9 +1280,59 @@ export function readXml1Warnings(
       // Mặc định chỉ căn cứ trên cột MA_BENH_CHINH của XML1 (phần check MA_BENH_KT chuyển sang tùy chọn, mặc định tắt)
       const subDiseaseForDoiTuong = options?.checkMaBenhKtForDoiTuong ? maBenhKt : undefined;
 
-      // 1. Kiểm tra bệnh Phụ lục II TT 01/2025/TT-BYT tại CSKCB cấp cơ bản (mã 1.16)
-      // Nếu MA_DOITUONG_KCB gốc là 2 (cấp cứu) thì ưu tiên mã cấp cứu, bỏ qua cảnh báo MA_DOITUONG_KCB 1.16
-      if (!isEmergency) {
+      // Lấy thông tin ngày sinh và ngày vào viện
+      const ngaySinhRaw =
+        directTextOf(node, "NGAY_SINH") ||
+        textOfGeneral(node, "NGAY_SINH") ||
+        patient?.NGAY_SINH ||
+        "";
+      const ngayVaoRaw =
+        directTextOf(node, "NGAY_VAO") ||
+        textOfGeneral(node, "NGAY_VAO") ||
+        directTextOf(node, "NGAY_YL") ||
+        "";
+
+      const ngaySinhDigits = ngaySinhRaw.replace(/\D/g, "");
+      const ngayVaoDigits = ngayVaoRaw.replace(/\D/g, "");
+      const ngaySinhYmd = ngaySinhDigits.slice(0, 8);
+      const ngayVaoYmd = ngayVaoDigits.slice(0, 8);
+      // MA_DOITUONG_KCB 1.7 chỉ áp dụng đối với trường hợp có NGAY_SINH ở XML1 (yyyymmddhhmm) có ngày tháng năm sinh trùng với NGAY_VAO (yyyymmddhhmm) ngày vào viện
+      const isSameDayBirthAndAdmit =
+        Boolean(ngaySinhYmd) &&
+        Boolean(ngayVaoYmd) &&
+        ngaySinhYmd.length === 8 &&
+        ngayVaoYmd.length === 8 &&
+        ngaySinhYmd === ngayVaoYmd;
+
+      // 1. Kiểm tra mã 1.7: Trẻ sơ sinh điều trị ngay sau khi sinh ra (ngày sinh trùng ngày vào viện)
+      if (isSameDayBirthAndAdmit) {
+        if (!isEmergency && cleanDoiTuong !== "1.7") {
+          warnings.push({
+            ...base,
+            MA_DICH_VU: "MA_DOITUONG_KCB",
+            TEN_DICH_VU: "Mã đối tượng KCB",
+            suggestedCode: "1.7",
+            suggestedReason:
+              "Điều chỉnh sang mã 1.7 (Trẻ sơ sinh phải điều trị ngay sau khi sinh ra - có ngày sinh trùng ngày vào viện) theo Quyết định 3276/QĐ-BYT để được hưởng 100% chi phí KCB BHYT",
+            message: `XML 1. Chi tiết thứ ${detailIndex}: Nghi ngờ sai MA_DOITUONG_KCB: Bệnh nhân là trẻ sơ sinh có ngày sinh (${formatXmlDate(ngaySinhRaw)}) TRÙNG với ngày vào viện (${formatXmlDate(ngayVaoRaw)}) nhưng đang khai MA_DOITUONG_KCB là '${cleanDoiTuong}'. Gợi ý: Điều chỉnh sang mã 1.7 (Trẻ sơ sinh phải điều trị ngay sau khi sinh ra) theo Quyết định 3276/QĐ-BYT để được hưởng 100% chi phí KCB BHYT.`,
+          });
+        }
+      } else if (cleanDoiTuong === "1.7") {
+        // Khai 1.7 nhưng ngày sinh KHÔNG trùng ngày vào viện -> Cảnh báo sai quy định và gợi ý về 1.15
+        warnings.push({
+          ...base,
+          MA_DICH_VU: "MA_DOITUONG_KCB",
+          TEN_DICH_VU: "Mã đối tượng KCB",
+          suggestedCode: "1.15",
+          suggestedReason:
+            "Mã đối tượng 1.7 chỉ áp dụng đối với trường hợp có ngày sinh trùng với ngày vào viện. Bệnh nhân có ngày sinh khác ngày vào viện nên gợi ý điều chỉnh về 1.15 theo QĐ 3276/QĐ-BYT",
+          message: `XML 1. Chi tiết thứ ${detailIndex}: Khai MA_DOITUONG_KCB là 1.7 (Trẻ sơ sinh điều trị ngay sau sinh) không hợp lệ vì ngày sinh (${formatXmlDate(ngaySinhRaw) || "chưa rõ"}) KHÔNG TRÙNG với ngày vào viện (${formatXmlDate(ngayVaoRaw) || "chưa rõ"}). Quy định: Mã đối tượng 1.7 chỉ áp dụng đối với trường hợp có NGAY_SINH ở XML1 (yyyymmddhhmm) có ngày tháng năm sinh trùng với NGAY_VAO (yyyymmddhhmm) ngày vào viện. Gợi ý: Điều chỉnh về mã 1.15 theo Quyết định 3276/QĐ-BYT (hoặc kiểm tra lại ngày sinh / ngày vào viện).`,
+        });
+      }
+
+      // 2. Kiểm tra bệnh Phụ lục II TT 01/2025/TT-BYT tại CSKCB cấp cơ bản (mã 1.16)
+      // Nếu MA_DOITUONG_KCB gốc là 2 (cấp cứu) hoặc trẻ sơ sinh trùng ngày sinh với ngày vào (đã ưu tiên 1.7) thì bỏ qua
+      if (!isEmergency && !isSameDayBirthAndAdmit) {
         const diseaseCheck = checkPatientDiseasesTt01(maBenh, subDiseaseForDoiTuong);
         if (diseaseCheck.hasAppendix2Disease) {
           const allMatchedStr = diseaseCheck.matchedDiseases
@@ -1310,46 +1360,6 @@ export function readXml1Warnings(
               "Điều chỉnh về mã 1.15 theo QĐ 3276/QĐ-BYT (mã bệnh chính không thuộc Phụ lục II TT 01/2025/TT-BYT)",
             message: `XML 1. Chi tiết thứ ${detailIndex}: Mã đối tượng 1.16: Mã bệnh chính [${maBenh || "trống"}] PHẢI THUỘC Phụ lục 2. Gợi ý: Điều chỉnh sang mã 1.15 theo Quyết định 3276/QĐ-BYT (hoặc kiểm tra lại mã bệnh theo Thông tư 01/2025/TT-BYT).`,
           });
-        }
-      }
-
-      // 2. Kiểm tra Trẻ sơ sinh điều trị ngay sau khi sinh ra (Mã 1.7)
-      const ngaySinhRaw =
-        directTextOf(node, "NGAY_SINH") ||
-        textOfGeneral(node, "NGAY_SINH") ||
-        patient?.NGAY_SINH ||
-        "";
-      const ngayVaoRaw =
-        directTextOf(node, "NGAY_VAO") ||
-        textOfGeneral(node, "NGAY_VAO") ||
-        directTextOf(node, "NGAY_YL") ||
-        "";
-      if (ngaySinhRaw && ngayVaoRaw) {
-        const birthDate = parseXmlDateTime(ngaySinhRaw);
-        const admitDate = parseXmlDateTime(ngayVaoRaw);
-        if (birthDate && admitDate) {
-          const diffMs = admitDate.getTime() - birthDate.getTime();
-          const ageInDays = Math.floor(diffMs / (24 * 60 * 60 * 1000));
-          if (ageInDays >= 0 && ageInDays <= 28) {
-            if (maDoiTuong !== "1.7") {
-              warnings.push({
-                ...base,
-                MA_DICH_VU: "MA_DOITUONG_KCB",
-                TEN_DICH_VU: "Mã đối tượng KCB",
-                suggestedCode: "1.7",
-                suggestedReason:
-                  "Điều chỉnh sang mã 1.7 (Trẻ sơ sinh phải điều trị ngay sau khi sinh ra) theo Quyết định 3276/QĐ-BYT để được hưởng 100% chi phí KCB BHYT",
-                message: `XML 1. Chi tiết thứ ${detailIndex}: Nghi ngờ sai MA_DOITUONG_KCB: Bệnh nhân là trẻ sơ sinh (${ageInDays} ngày tuổi, sinh ngày ${formatXmlDate(ngaySinhRaw)}) điều trị sau sinh nhưng đang khai MA_DOITUONG_KCB là '${maDoiTuong}'. Gợi ý: Điều chỉnh sang mã 1.7 (Trẻ sơ sinh phải điều trị ngay sau khi sinh ra) theo Quyết định 3276/QĐ-BYT để được hưởng 100% chi phí KCB BHYT.`,
-              });
-            }
-          } else if (maDoiTuong === "1.7" && ageInDays > 28) {
-            warnings.push({
-              ...base,
-              MA_DICH_VU: "MA_DOITUONG_KCB",
-              TEN_DICH_VU: "Mã đối tượng KCB",
-              message: `XML 1. Chi tiết thứ ${detailIndex}: Khai MA_DOITUONG_KCB là 1.7 (Trẻ sơ sinh điều trị ngay sau sinh) nhưng tuổi bệnh nhân tính đến ngày vào viện đã quá 28 ngày (${ageInDays} ngày tuổi, sinh ngày ${formatXmlDate(ngaySinhRaw)}). Cần kiểm tra lại ngày sinh hoặc mã đối tượng theo Quyết định 3276/QĐ-BYT.`,
-            });
-          }
         }
       }
     }

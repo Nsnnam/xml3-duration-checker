@@ -2,12 +2,21 @@ export const APP_META = {
   name: "NsN_XMLcheck",
   title: "NsN_XMLcheck",
   description: "Tổng hợp công cụ xử lý XML_Namns",
-  version: "2.26.9",
+  version: "2.26.10",
   date: "2026-11-30",
   author: "Nguyễn Sơn Nam (Nsnnam)",
   github: "https://github.com/Nsnnam/xml3-duration-checker",
   timezone: "Asia/Ho_Chi_Minh",
   changelog: [
+    {
+      version: "2.26.10",
+      date: "2026-11-30",
+      changes: [
+        "Chuẩn hóa điều kiện áp dụng MA_DOITUONG_KCB mã 1.7 (Trẻ sơ sinh điều trị ngay sau khi sinh ra): Chỉ áp dụng đối với trường hợp có NGAY_SINH ở XML1 (yyyymmddhhmm) có ngày tháng năm sinh TRÙNG với NGAY_VAO (yyyymmddhhmm) ngày vào viện.",
+        "Cảnh báo sai đối tượng nếu hồ sơ khai mã 1.7 nhưng ngày tháng năm sinh khác ngày vào viện, đồng thời gợi ý chuyển về mã đối tượng phù hợp (1.15).",
+        "Nếu ngày tháng năm sinh khác ngày vào viện và đang khai mã đối tượng khác 1.7: Tuyệt đối không cảnh báo hoặc gợi ý sai lệch sang mã 1.7.",
+      ],
+    },
     {
       version: "2.26.9",
       date: "2026-11-30",
