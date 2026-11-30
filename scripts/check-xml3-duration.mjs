@@ -11,6 +11,7 @@ import {
   readXml1Warnings,
   readXml2Warnings,
   readXml7Warnings,
+  readXml14Warnings,
   ALL_XML_TABLE_KEYS,
   XML_TABLE_META,
   isDiseaseCodeField,
@@ -2595,6 +2596,114 @@ assert.equal(xml1Icd9Pttt.length, 1);
 assert.equal(xml1Icd9Pttt[0].suggestedCode, "88.73");
 assert.ok(xml1Icd9Pttt[0].message.includes("88.73"));
 
+// 31. Kiểm tra đối chiếu MA_DOITUONG_KCB bảng XML14 (Giấy hẹn khám lại) so với XML1 theo QĐ 3176/QĐ-BYT
+function createMockXml14Element(maLk, maDoiTuong, stt = "1") {
+  const map = new Map([
+    ["STT", stt],
+    ["MA_LK", maLk],
+    ["MA_DOITUONG_KCB", maDoiTuong],
+    ["NGAY_HEN_KHAM", "202612050800"],
+  ]);
+  return {
+    tagName: "CHI_TIEU_DU_LIEU_GIAY_HEN_KHAM_LAI",
+    children: Array.from(map.entries()).map(([tag, text]) => ({
+      tagName: tag,
+      textContent: text,
+    })),
+    getElementsByTagName(tag) {
+      const val = map.get(tag);
+      return val !== undefined ? [{ textContent: val }] : [];
+    },
+  };
+}
+
+function createMockXml14Doc(elements) {
+  return {
+    getElementsByTagName(tag) {
+      if (tag === "CHI_TIEU_DU_LIEU_GIAY_HEN_KHAM_LAI" || tag === "GIAY_HEN_KHAM_LAI") {
+        return elements;
+      }
+      return [];
+    },
+  };
+}
+
+// 31.1 XML14 có MA_DOITUONG_KCB khác với XML1 (XML14 là 1.15, XML1 là 1.16)
+const docXml14Diff = createMockXml14Doc([createMockXml14Element("2440318", "1.15", "1")]);
+
+const mockPatients14 = new Map([
+  [
+    "2440318",
+    {
+      MA_LK: "2440318",
+      HO_TEN: "NGUYỄN VĂN A",
+      MA_BN: "BA26094672",
+      NGAY_SINH: "196511110000",
+      GIOI_TINH: "2",
+      NGAY_VAO: "202611240936",
+      NGAY_RA: "202611260800",
+      MA_DOITUONG_KCB: "1.16",
+      MA_BENH_CHINH: "C50.1",
+    },
+  ],
+]);
+
+const w14Diff = readXml14Warnings(docXml14Diff, mockPatients14);
+assert.equal(w14Diff.length, 1);
+assert.equal(w14Diff[0].source, "XML14");
+assert.equal(w14Diff[0].suggestedCode, "1.16");
+assert.ok(w14Diff[0].message.includes("MA_DOITUONG_KCB phải trùng với xml1"));
+assert.equal(getValidationWarningCategory(w14Diff[0]), "doiTuongKcb");
+
+// 31.2 XML14 có MA_DOITUONG_KCB bị trống trong khi XML1 có mã 1.16
+const docXml14Empty = createMockXml14Doc([createMockXml14Element("2440318", "", "1")]);
+const w14Empty = readXml14Warnings(docXml14Empty, mockPatients14);
+assert.equal(w14Empty.length, 1);
+assert.equal(w14Empty[0].suggestedCode, "1.16");
+assert.ok(w14Empty[0].message.includes("đang để trống"));
+
+// 31.3 XML14 trùng với XML1 (cùng là 1.15) nhưng XML1 có gợi ý đổi sang 1.16: XML14 nhắc đồng bộ đổi sang 1.16
+const docXml14Same = createMockXml14Doc([createMockXml14Element("2440318", "1.15", "1")]);
+const mockPatients14_115 = new Map([
+  [
+    "2440318",
+    {
+      MA_LK: "2440318",
+      HO_TEN: "NGUYỄN VĂN A",
+      MA_BN: "BA26094672",
+      NGAY_SINH: "196511110000",
+      GIOI_TINH: "2",
+      NGAY_VAO: "202611240936",
+      NGAY_RA: "202611260800",
+      MA_DOITUONG_KCB: "1.15",
+      MA_BENH_CHINH: "C50.1",
+    },
+  ],
+]);
+const xml1WarningsWithSuggestion = [
+  {
+    source: "XML1",
+    detailIndex: 1,
+    MA_LK: "2440318",
+    HO_TEN: "NGUYỄN VĂN A",
+    MA_BN: "BA26094672",
+    MA_DICH_VU: "MA_DOITUONG_KCB",
+    TEN_DICH_VU: "Mã đối tượng KCB",
+    message: "Gợi ý đổi sang mã 1.16",
+    suggestedCode: "1.16",
+    patient: mockPatients14_115.get("2440318"),
+  },
+];
+const w14Sync = readXml14Warnings(docXml14Same, mockPatients14_115, xml1WarningsWithSuggestion);
+assert.equal(w14Sync.length, 1);
+assert.equal(w14Sync[0].suggestedCode, "1.16");
+assert.ok(w14Sync[0].message.includes("đồng bộ sửa cả XML14 sang mã '1.16'"));
+
+// 31.4 XML14 trùng khớp với XML1 (cùng là 1.16) và XML1 không có cảnh báo: không có cảnh báo nào
+const docXml14Valid = createMockXml14Doc([createMockXml14Element("2440318", "1.16", "1")]);
+const w14Valid = readXml14Warnings(docXml14Valid, mockPatients14);
+assert.equal(w14Valid.length, 0);
+
 console.log(
-  "All tests passed: XML1 CCCD validation, Z00.0 & Z30.1 validation, XML3 duplicate machine time validation, XML7 NGOAITRU_TUNGAY < NGAY_RA validation (+1 day suggestion), duplicate machine excel export, KT251 bed sharing & multi-day & minute duplicate validation & workbook export, warning colors & column filter/sort helpers, TT01 Appendix 2 & QĐ 3276 MA_DOITUONG_KCB validation, TT12 Bảng 6 machine catalog audit, TT12 Bảng 1 multi-department ';' validation, interval overlap detection, Vietnamese tone search, and ICD-9-CM Volume 3 (onlyPtttIcd9 group 8 & 18 audit) OK",
+  "All tests passed: XML1 CCCD validation, Z00.0 & Z30.1 validation, XML3 duplicate machine time validation, XML7 NGOAITRU_TUNGAY < NGAY_RA validation (+1 day suggestion), duplicate machine excel export, KT251 bed sharing & multi-day & minute duplicate validation & workbook export, warning colors & column filter/sort helpers, TT01 Appendix 2 & QĐ 3276 MA_DOITUONG_KCB validation, XML14 MA_DOITUONG_KCB cross-validation (QĐ 3176), TT12 Bảng 6 machine catalog audit, TT12 Bảng 1 multi-department ';' validation, interval overlap detection, Vietnamese tone search, and ICD-9-CM Volume 3 (onlyPtttIcd9 group 8 & 18 audit) OK",
 );

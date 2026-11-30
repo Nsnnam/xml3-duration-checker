@@ -501,6 +501,126 @@ export function generateAutoCorrectionPlan(analysis: BatchAnalysis): CorrectionI
     }
   }
 
+  // 5. Quét XML1 & XML14 cảnh báo MA_DOITUONG_KCB có gợi ý điều chỉnh
+  const doiTuongWarnings = [
+    ...(analysis.xml1Warnings || []).filter(
+      (w) =>
+        (w.MA_DICH_VU === "MA_DOITUONG_KCB" || w.message.includes("MA_DOITUONG_KCB")) &&
+        Boolean(w.suggestedCode),
+    ),
+    ...(analysis.xml14Warnings || []).filter(
+      (w) =>
+        (w.MA_DICH_VU === "MA_DOITUONG_KCB" || w.message.includes("MA_DOITUONG_KCB")) &&
+        Boolean(w.suggestedCode),
+    ),
+  ];
+
+  const processedDoiTuongMaLks = new Set<string>();
+  for (const w of doiTuongWarnings) {
+    if (processedDoiTuongMaLks.has(w.MA_LK)) continue;
+    processedDoiTuongMaLks.add(w.MA_LK);
+
+    const dossier = analysis.dossiers?.find((d) => d.maLk === w.MA_LK);
+    const patient = w.patient || dossier?.patient;
+    const ngayRa = patient?.NGAY_RA || "";
+    const ngayVao = patient?.NGAY_VAO || "";
+    const tuNgay = toHisDateString(ngayRa) || toHisDateString(ngayVao);
+    const denNgay = toHisDateString(ngayRa) || tuNgay;
+    const targetCode = w.suggestedCode!;
+    const lyDo =
+      w.suggestedReason ||
+      `Điều chỉnh MA_DOITUONG_KCB sang mã ${targetCode} theo QĐ 3276 / QĐ 3176 / TT 01/2025`;
+
+    // Thêm mục sửa XML1
+    plan.push({
+      id: `CORR_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
+      maLk: w.MA_LK,
+      maBa: w.MA_BN || patient?.MA_BN || "",
+      hoTen: w.HO_TEN || patient?.HO_TEN || "",
+      ngayVao,
+      ngayRa,
+      tuNgay,
+      denNgay,
+      tab: "XML1",
+      stt: "1",
+      maDichVu: "MA_DOITUONG_KCB",
+      tenDichVu: "Mã đối tượng KCB",
+      field: "MA_DOITUONG_KCB",
+      oldValue: (patient?.MA_DOITUONG_KCB || "").trim(),
+      newValue: targetCode,
+      lyDo,
+      createdAt: nowStr,
+    });
+
+    // Nếu hồ sơ có bảng XML14 (Giấy hẹn khám lại), đồng bộ luôn XML14
+    const xml14Table = dossier?.tables?.XML14 || dossier?.tables?.["XML14"];
+    if (xml14Table && xml14Table.rows && xml14Table.rows.length > 0) {
+      xml14Table.rows.forEach((row14, idx) => {
+        const rowStt = String(row14.STT || idx + 1);
+        plan.push({
+          id: `CORR_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
+          maLk: w.MA_LK,
+          maBa: w.MA_BN || patient?.MA_BN || "",
+          hoTen: w.HO_TEN || patient?.HO_TEN || "",
+          ngayVao,
+          ngayRa,
+          tuNgay,
+          denNgay,
+          tab: "XML14",
+          stt: rowStt,
+          maDichVu: "MA_DOITUONG_KCB",
+          tenDichVu: "Mã đối tượng KCB (Giấy hẹn khám XML14)",
+          field: "MA_DOITUONG_KCB",
+          oldValue: (row14.MA_DOITUONG_KCB || patient?.MA_DOITUONG_KCB || "").trim(),
+          newValue: targetCode,
+          lyDo: `${lyDo} (Đồng bộ XML14 theo XML1)`,
+          createdAt: nowStr,
+        });
+      });
+    }
+  }
+
+  // 6. Quét XML1 cảnh báo MA_PTTT_QT (ICD-9-CM) có chuỗi mã tổng hợp
+  if (analysis.xml1Warnings) {
+    for (const w of analysis.xml1Warnings) {
+      if (
+        (w.MA_DICH_VU === "MA_PTTT_QT" ||
+          w.message.includes("MA_PTTT_QT") ||
+          w.message.includes("ICD-9") ||
+          w.message.includes("ICD9")) &&
+        w.suggestedCode
+      ) {
+        const patient = w.patient;
+        const ngayRa = patient?.NGAY_RA || "";
+        const ngayVao = patient?.NGAY_VAO || "";
+        const tuNgay = toHisDateString(ngayRa) || toHisDateString(ngayVao);
+        const denNgay = toHisDateString(ngayRa) || tuNgay;
+
+        plan.push({
+          id: `CORR_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
+          maLk: w.MA_LK,
+          maBa: w.MA_BN || patient?.MA_BN || "",
+          hoTen: w.HO_TEN || patient?.HO_TEN || "",
+          ngayVao,
+          ngayRa,
+          tuNgay,
+          denNgay,
+          tab: "XML1",
+          stt: "1",
+          maDichVu: "MA_PTTT_QT",
+          tenDichVu: "Mã PTTT Quốc tế (ICD-9-CM)",
+          field: "MA_PTTT_QT",
+          oldValue: (patient?.MA_PTTT_QT || "").trim(),
+          newValue: w.suggestedCode,
+          lyDo:
+            w.suggestedReason ||
+            "Tổng hợp chuỗi mã PTTT Quốc tế (ICD-9-CM) từ XML3 vào XML1 theo quy định",
+          createdAt: nowStr,
+        });
+      }
+    }
+  }
+
   return plan;
 }
 

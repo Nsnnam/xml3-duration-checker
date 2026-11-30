@@ -2,12 +2,22 @@ export const APP_META = {
   name: "NsN_XMLcheck",
   title: "NsN_XMLcheck",
   description: "Tổng hợp công cụ xử lý XML_Namns",
-  version: "2.26.8",
+  version: "2.26.9",
   date: "2026-11-30",
   author: "Nguyễn Sơn Nam (Nsnnam)",
   github: "https://github.com/Nsnnam/xml3-duration-checker",
   timezone: "Asia/Ho_Chi_Minh",
   changelog: [
+    {
+      version: "2.26.9",
+      date: "2026-11-30",
+      changes: [
+        "Rà soát đối chiếu chéo MA_DOITUONG_KCB giữa XML14 (Giấy hẹn khám lại) và XML1 theo quy định giám định BHYT QĐ 3176/QĐ-BYT.",
+        "Cảnh báo lỗi khi MA_DOITUONG_KCB trong XML14 không trùng với XML1 hoặc bị để trống, đồng thời cảnh báo khi XML1 có gợi ý đổi mã mà XML14 chưa cập nhật theo.",
+        "Cơ chế tự động đồng bộ 100%: Khi sửa MA_DOITUONG_KCB ở XML1 (sửa nhanh 1-Click '⚡ Đổi 1.16/1.15/1.7', sửa hàng loạt '⚡ Sửa nhanh tất cả theo gợi ý', sửa tự động, hoặc sửa trực tiếp trong modal), hệ thống tự động tạo mục chỉnh sửa tương ứng cho bảng XML14.",
+        "Khôi phục dữ liệu đồng bộ: Khi hủy hoặc khôi phục mã đối tượng KCB, hệ thống tự động hoàn tác đồng thời cả XML1 và XML14 về dữ liệu ban đầu.",
+      ],
+    },
     {
       version: "2.26.8",
       date: "2026-11-30",

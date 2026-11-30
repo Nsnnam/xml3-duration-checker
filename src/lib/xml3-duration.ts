@@ -263,6 +263,7 @@ export type Xml3Analysis = {
   xml3Warnings: ValidationWarning[];
   xml4Warnings: ValidationWarning[];
   xml7Warnings: ValidationWarning[];
+  xml14Warnings: ValidationWarning[];
   z000Warnings: ValidationWarning[];
   missingTimes: number;
   invalidTimes: number;
@@ -284,6 +285,7 @@ export type BatchAnalysis = {
   xml3Warnings: ValidationWarning[];
   xml4Warnings: ValidationWarning[];
   xml7Warnings: ValidationWarning[];
+  xml14Warnings: ValidationWarning[];
   z000Warnings: ValidationWarning[];
   allValidationWarnings: ValidationWarning[];
   files: string[];
@@ -907,7 +909,7 @@ export function getValidationWarningCategory(warning: ValidationWarning): Warnin
   )
     return "cccd";
   if (
-    warning.source === "XML1" &&
+    (warning.source === "XML1" || warning.source === "XML14") &&
     (warning.MA_DICH_VU === "MA_DOITUONG_KCB" ||
       warning.message.includes("MA_DOITUONG_KCB") ||
       warning.message.includes("mã đối tượng") ||
@@ -1774,6 +1776,127 @@ export function readXml7Warnings(
           giaTri: ngoaiTruTuNgayRaw,
         });
       }
+    }
+  });
+
+  return warnings;
+}
+
+/**
+ * Rà soát trường MA_DOITUONG_KCB của bảng XML14 (Giấy hẹn khám lại) so với XML1
+ * Căn cứ quy tắc giám định BHYT QĐ 3176/QĐ-BYT: MA_DOITUONG_KCB của XML14 bắt buộc phải trùng với XML1
+ */
+export function readXml14Warnings(
+  doc: Document,
+  patients: ReadonlyMap<string, PatientInfo> = new Map(),
+  xml1Warnings: ValidationWarning[] = [],
+): ValidationWarning[] {
+  const warnings: ValidationWarning[] = [];
+  const candidateTags = [
+    "CHI_TIEU_DU_LIEU_GIAY_HEN_KHAM_LAI",
+    "DSACH_CHI_TIEU_GIAY_HEN_KHAM_LAI",
+    "GIAY_HEN_KHAM_LAI",
+    "GIAY_HEN_KHAM",
+    "CHI_TIET",
+    "BH_XML14_130",
+  ];
+  let rows: Element[] = [];
+  for (const tag of candidateTags) {
+    const list = Array.from(doc.getElementsByTagName(tag));
+    if (list.length > 0) {
+      rows = list;
+      break;
+    }
+  }
+  if (rows.length === 0) {
+    rows = Array.from(doc.getElementsByTagName("*")).filter(
+      (node) =>
+        (directTextOf(node, "MA_LK") || textOfGeneral(node, "MA_LK")) &&
+        (directTextOf(node, "MA_DOITUONG_KCB") ||
+          textOfGeneral(node, "MA_DOITUONG_KCB") ||
+          directTextOf(node, "NGAY_HEN_KHAM") ||
+          textOfGeneral(node, "NGAY_HEN_KHAM")),
+    );
+  }
+  if (rows.length === 0 && doc.documentElement) {
+    const rootHasMaLk =
+      directTextOf(doc.documentElement, "MA_LK") || textOfGeneral(doc.documentElement, "MA_LK");
+    const rootHasDoiTuong =
+      directTextOf(doc.documentElement, "MA_DOITUONG_KCB") ||
+      textOfGeneral(doc.documentElement, "MA_DOITUONG_KCB");
+    if (rootHasMaLk || rootHasDoiTuong) {
+      rows = [doc.documentElement];
+    }
+  }
+
+  rows.forEach((node, index) => {
+    const stt = directTextOf(node, "STT") || textOfGeneral(node, "STT") || String(index + 1);
+    const detailIndex = Number(stt) || index + 1;
+    const maLk = (directTextOf(node, "MA_LK") || textOfGeneral(node, "MA_LK") || "").trim();
+    if (!maLk) return;
+
+    const patient = patients.get(maLk);
+    const maDoiTuong1 = (patient?.MA_DOITUONG_KCB || "").trim();
+    const maDoiTuong14 = (
+      directTextOf(node, "MA_DOITUONG_KCB") ||
+      textOfGeneral(node, "MA_DOITUONG_KCB") ||
+      ""
+    ).trim();
+
+    // Tìm xem XML1 có cảnh báo/gợi ý điều chỉnh mã đối tượng hay không
+    const xml1Warning = xml1Warnings.find(
+      (w) =>
+        w.MA_LK === maLk &&
+        (w.MA_DICH_VU === "MA_DOITUONG_KCB" || w.message.includes("MA_DOITUONG_KCB")),
+    );
+    const targetCode = (xml1Warning?.suggestedCode || maDoiTuong1).trim();
+
+    if (maDoiTuong1 && maDoiTuong14 && maDoiTuong14 !== maDoiTuong1) {
+      warnings.push({
+        source: "XML14",
+        detailIndex,
+        MA_LK: maLk,
+        HO_TEN: patient?.HO_TEN || "",
+        MA_BN: patient?.MA_BN || "",
+        MA_DICH_VU: "MA_DOITUONG_KCB",
+        TEN_DICH_VU: "Mã đối tượng KCB (Giấy hẹn khám XML14)",
+        message: `XML 14. Chi tiết thứ ${detailIndex}: MA_DOITUONG_KCB phải trùng với xml1. Trường MA_DOITUONG_KCB trong XML14 đang là '${maDoiTuong14}', khác với XML1 ('${maDoiTuong1}'). Gợi ý: Điều chỉnh sang mã '${targetCode}'.`,
+        suggestedCode: targetCode,
+        suggestedReason: `Đồng bộ MA_DOITUONG_KCB với XML1 (mã ${targetCode}) theo QĐ 3176/QĐ-BYT`,
+        patient: patient ?? { MA_LK: maLk, MA_BN: "", HO_TEN: "" },
+      });
+    } else if (
+      xml1Warning?.suggestedCode &&
+      maDoiTuong14 === maDoiTuong1 &&
+      maDoiTuong14 !== xml1Warning.suggestedCode
+    ) {
+      warnings.push({
+        source: "XML14",
+        detailIndex,
+        MA_LK: maLk,
+        HO_TEN: patient?.HO_TEN || "",
+        MA_BN: patient?.MA_BN || "",
+        MA_DICH_VU: "MA_DOITUONG_KCB",
+        TEN_DICH_VU: "Mã đối tượng KCB (Giấy hẹn khám XML14)",
+        message: `XML 14. Chi tiết thứ ${detailIndex}: Hồ sơ có gợi ý đổi MA_DOITUONG_KCB XML1 sang '${xml1Warning.suggestedCode}'. Cần đồng bộ sửa cả XML14 sang mã '${xml1Warning.suggestedCode}' để bảo đảm trùng khớp với XML1 theo QĐ 3176/QĐ-BYT.`,
+        suggestedCode: xml1Warning.suggestedCode,
+        suggestedReason: `Đồng bộ MA_DOITUONG_KCB với XML1 (mã ${xml1Warning.suggestedCode}) theo QĐ 3176/QĐ-BYT`,
+        patient: patient ?? { MA_LK: maLk, MA_BN: "", HO_TEN: "" },
+      });
+    } else if (!maDoiTuong14 && maDoiTuong1) {
+      warnings.push({
+        source: "XML14",
+        detailIndex,
+        MA_LK: maLk,
+        HO_TEN: patient?.HO_TEN || "",
+        MA_BN: patient?.MA_BN || "",
+        MA_DICH_VU: "MA_DOITUONG_KCB",
+        TEN_DICH_VU: "Mã đối tượng KCB (Giấy hẹn khám XML14)",
+        message: `XML 14. Chi tiết thứ ${detailIndex}: MA_DOITUONG_KCB phải trùng với xml1. Trường MA_DOITUONG_KCB trong XML14 đang để trống trong khi XML1 là '${maDoiTuong1}'. Gợi ý: Điền mã '${targetCode}' theo XML1.`,
+        suggestedCode: targetCode,
+        suggestedReason: `Đồng bộ MA_DOITUONG_KCB với XML1 (mã ${targetCode}) theo QĐ 3176/QĐ-BYT`,
+        patient: patient ?? { MA_LK: maLk, MA_BN: "", HO_TEN: "" },
+      });
     }
   });
 
@@ -3601,10 +3724,10 @@ export const XML_TABLE_META: Record<
     icon: "📅",
   },
   XML14: {
-    title: "Bảng 14: Thông tin bảng kê chi phí KCB",
-    shortName: "Bảng kê chi phí",
-    desc: "Chi tiết cơ cấu chi phí, mức hưởng BHYT, người bệnh cùng chi trả",
-    icon: "💰",
+    title: "Bảng 14: Giấy hẹn khám lại",
+    shortName: "Giấy hẹn khám",
+    desc: "Thông tin giấy hẹn khám lại, mã đối tượng KCB, ngày hẹn khám, nội dung hẹn",
+    icon: "📅",
   },
   XML15: {
     title: "Bảng 15: Thông tin giám định & phản hồi",
@@ -3912,6 +4035,7 @@ export async function analyzeXml3File(
   const xml2Warnings: ValidationWarning[] = [];
   const xml4Records: Xml4Record[] = [];
   const xml7Warnings: ValidationWarning[] = [];
+  const xml14Warnings: ValidationWarning[] = [];
   let tableFiles = 0;
   const log: string[] = [`[${file.name}] Bắt đầu đọc XML chứa 15 bảng`];
   const fileNodes = Array.from(outer.getElementsByTagName("FILEHOSO"));
@@ -3937,6 +4061,10 @@ export async function analyzeXml3File(
     if (type === "XML7") {
       const inner = decodeFileContent(content, `${file.name} XML7`);
       xml7Warnings.push(...readXml7Warnings(inner, patients));
+    }
+    if (type === "XML14") {
+      const inner = decodeFileContent(content, `${file.name} XML14`);
+      xml14Warnings.push(...readXml14Warnings(inner, patients, xml1Warnings));
     }
   }
 
@@ -3993,12 +4121,26 @@ export async function analyzeXml3File(
     xml1Warnings.push(...readXml1Warnings(outer, patients, loadedTt12, options));
   }
 
+  const isStandaloneXml14 =
+    !fileNodes.length &&
+    (outer.getElementsByTagName("CHI_TIEU_DU_LIEU_GIAY_HEN_KHAM_LAI").length > 0 ||
+      outer.getElementsByTagName("GIAY_HEN_KHAM_LAI").length > 0 ||
+      outer.getElementsByTagName("GIAY_HEN_KHAM").length > 0 ||
+      outer.getElementsByTagName("BH_XML14_130").length > 0);
+
+  if (isStandaloneXml14) {
+    xml14Warnings.push(...readXml14Warnings(outer, patients, xml1Warnings));
+  }
+
   const hasOtherXml =
     fileNodes.some((fileNode) => {
       const type = fileNode.getElementsByTagName("LOAIHOSO")[0]?.textContent?.trim() ?? "";
-      return type === "XML1" || type === "XML2" || type === "XML4" || type === "XML7";
+      return (
+        type === "XML1" || type === "XML2" || type === "XML4" || type === "XML7" || type === "XML14"
+      );
     }) ||
     isStandaloneXml1 ||
+    isStandaloneXml14 ||
     (!fileNodes.length && outer.getElementsByTagName("CHI_TIET_THUOC").length > 0);
   if (!tableFiles && !hasOtherXml)
     throw new Error(`${file.name}: không tìm thấy FILEHOSO có LOAIHOSO=XML3`);
@@ -4046,6 +4188,7 @@ export async function analyzeXml3File(
     xml3Warnings,
     xml4Warnings,
     xml7Warnings,
+    xml14Warnings,
     z000Warnings,
     missingTimes,
     invalidTimes,
@@ -4089,6 +4232,7 @@ export async function analyzeXml3Files(
   const xml3Warnings: ValidationWarning[] = [];
   const xml4Records: Xml4Record[] = [];
   const xml7Warnings: ValidationWarning[] = [];
+  const xml14Warnings: ValidationWarning[] = [];
   const dossierMap = new Map<string, PatientDossier>();
 
   // Pass 1: Thu thập bệnh nhân từ XML1 và CLS từ XML4
@@ -4270,6 +4414,7 @@ export async function analyzeXml3Files(
       xml2Warnings.push(...analysis.xml2Warnings);
       xml3Warnings.push(...analysis.xml3Warnings);
       xml7Warnings.push(...analysis.xml7Warnings);
+      xml14Warnings.push(...analysis.xml14Warnings);
       logs.push(...analysis.log);
     } catch (error) {
       errors.push(`[${file.name}] ${(error as Error).message}`);
@@ -4327,6 +4472,79 @@ export async function analyzeXml3Files(
     }
   }
 
+  // Rà soát bảng XML14 trong dossiers để đối chiếu MA_DOITUONG_KCB với XML1
+  for (const dossier of dossierMap.values()) {
+    const xml14Table = dossier.tables.XML14 || dossier.tables["XML14"];
+    if (xml14Table && xml14Table.rows && xml14Table.rows.length > 0) {
+      const maLk = dossier.maLk;
+      const patient = sharedPatients.get(maLk) || dossier.patient;
+      const maDoiTuong1 = (patient?.MA_DOITUONG_KCB || "").trim();
+      const xml1Warning = xml1Warnings.find(
+        (w) =>
+          w.MA_LK === maLk &&
+          (w.MA_DICH_VU === "MA_DOITUONG_KCB" || w.message.includes("MA_DOITUONG_KCB")),
+      );
+      const targetCode = (xml1Warning?.suggestedCode || maDoiTuong1).trim();
+
+      xml14Table.rows.forEach((row, idx) => {
+        const detailIndex = Number(row.STT) || idx + 1;
+        const maDoiTuong14 = (row.MA_DOITUONG_KCB || "").trim();
+        const alreadyWarned = xml14Warnings.some(
+          (w) => w.MA_LK === maLk && w.detailIndex === detailIndex,
+        );
+        if (!alreadyWarned) {
+          if (maDoiTuong1 && maDoiTuong14 && maDoiTuong14 !== maDoiTuong1) {
+            xml14Warnings.push({
+              source: "XML14",
+              detailIndex,
+              MA_LK: maLk,
+              HO_TEN: patient?.HO_TEN || "",
+              MA_BN: patient?.MA_BN || "",
+              MA_DICH_VU: "MA_DOITUONG_KCB",
+              TEN_DICH_VU: "Mã đối tượng KCB (Giấy hẹn khám XML14)",
+              message: `XML 14. Chi tiết thứ ${detailIndex}: MA_DOITUONG_KCB phải trùng với xml1. Trường MA_DOITUONG_KCB trong XML14 đang là '${maDoiTuong14}', khác với XML1 ('${maDoiTuong1}'). Gợi ý: Điều chỉnh sang mã '${targetCode}'.`,
+              suggestedCode: targetCode,
+              suggestedReason: `Đồng bộ MA_DOITUONG_KCB với XML1 (mã ${targetCode}) theo QĐ 3176/QĐ-BYT`,
+              patient: patient ?? { MA_LK: maLk, MA_BN: "", HO_TEN: "" },
+            });
+          } else if (
+            xml1Warning?.suggestedCode &&
+            maDoiTuong14 === maDoiTuong1 &&
+            maDoiTuong14 !== xml1Warning.suggestedCode
+          ) {
+            xml14Warnings.push({
+              source: "XML14",
+              detailIndex,
+              MA_LK: maLk,
+              HO_TEN: patient?.HO_TEN || "",
+              MA_BN: patient?.MA_BN || "",
+              MA_DICH_VU: "MA_DOITUONG_KCB",
+              TEN_DICH_VU: "Mã đối tượng KCB (Giấy hẹn khám XML14)",
+              message: `XML 14. Chi tiết thứ ${detailIndex}: Hồ sơ có gợi ý đổi MA_DOITUONG_KCB XML1 sang '${xml1Warning.suggestedCode}'. Cần đồng bộ sửa cả XML14 sang mã '${xml1Warning.suggestedCode}' để bảo đảm trùng khớp với XML1 theo QĐ 3176/QĐ-BYT.`,
+              suggestedCode: xml1Warning.suggestedCode,
+              suggestedReason: `Đồng bộ MA_DOITUONG_KCB với XML1 (mã ${xml1Warning.suggestedCode}) theo QĐ 3176/QĐ-BYT`,
+              patient: patient ?? { MA_LK: maLk, MA_BN: "", HO_TEN: "" },
+            });
+          } else if (!maDoiTuong14 && maDoiTuong1) {
+            xml14Warnings.push({
+              source: "XML14",
+              detailIndex,
+              MA_LK: maLk,
+              HO_TEN: patient?.HO_TEN || "",
+              MA_BN: patient?.MA_BN || "",
+              MA_DICH_VU: "MA_DOITUONG_KCB",
+              TEN_DICH_VU: "Mã đối tượng KCB (Giấy hẹn khám XML14)",
+              message: `XML 14. Chi tiết thứ ${detailIndex}: MA_DOITUONG_KCB phải trùng với xml1. Trường MA_DOITUONG_KCB trong XML14 đang để trống trong khi XML1 là '${maDoiTuong1}'. Gợi ý: Điền mã '${targetCode}' theo XML1.`,
+              suggestedCode: targetCode,
+              suggestedReason: `Đồng bộ MA_DOITUONG_KCB với XML1 (mã ${targetCode}) theo QĐ 3176/QĐ-BYT`,
+              patient: patient ?? { MA_LK: maLk, MA_BN: "", HO_TEN: "" },
+            });
+          }
+        }
+      });
+    }
+  }
+
   const allValidationWarnings: ValidationWarning[] = [];
   const addedWarningKeys = new Set<string>();
 
@@ -4343,6 +4561,7 @@ export async function analyzeXml3Files(
   for (const w of xml3Warnings) registerWarning(w);
   for (const w of xml4Warnings) registerWarning(w);
   for (const w of xml7Warnings) registerWarning(w);
+  for (const w of xml14Warnings) registerWarning(w);
 
   // Quét toàn bộ 15 bảng XML trong các hồ sơ để tìm cảnh báo Z00.0
   const z000Warnings: ValidationWarning[] = [];
@@ -4418,6 +4637,7 @@ export async function analyzeXml3Files(
     xml3Warnings,
     xml4Warnings,
     xml7Warnings,
+    xml14Warnings,
     z000Warnings,
     allValidationWarnings,
     files: files.map((file) => file.name),

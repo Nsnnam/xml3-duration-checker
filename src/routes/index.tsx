@@ -382,21 +382,76 @@ export function HomePage() {
   const [showReportExportModal, setShowReportExportModal] = useState(false);
 
   const handleSaveCorrectionItem = (item: CorrectionItem) => {
+    const extraItems: CorrectionItem[] = [];
+    if (item.field === "MA_DOITUONG_KCB") {
+      const dossier = analysis?.dossiers?.find((d) => d.maLk === item.maLk);
+      if (item.tab === "XML1") {
+        // Đồng bộ sang XML14 nếu hồ sơ có bảng XML14
+        const xml14Table = dossier?.tables?.XML14 || dossier?.tables?.["XML14"];
+        if (xml14Table && xml14Table.rows && xml14Table.rows.length > 0) {
+          xml14Table.rows.forEach((row14, idx) => {
+            const rowStt = String(row14.STT || idx + 1);
+            extraItems.push({
+              id: `plan_xml14_doituong_${item.maLk}_${rowStt}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+              maLk: item.maLk,
+              maBa: item.maBa,
+              hoTen: item.hoTen,
+              ngayVao: item.ngayVao,
+              ngayRa: item.ngayRa,
+              tuNgay: item.tuNgay,
+              denNgay: item.denNgay,
+              tab: "XML14",
+              stt: rowStt,
+              maDichVu: "MA_DOITUONG_KCB",
+              tenDichVu: "Mã đối tượng KCB (Giấy hẹn khám XML14)",
+              field: "MA_DOITUONG_KCB",
+              oldValue: (row14.MA_DOITUONG_KCB || item.oldValue || "").trim(),
+              newValue: item.newValue,
+              lyDo: `${item.lyDo || "Điều chỉnh MA_DOITUONG_KCB"} (Đồng bộ XML14 theo XML1)`,
+              createdAt: new Date().toISOString(),
+            });
+          });
+        }
+      } else if (item.tab === "XML14") {
+        // Đồng bộ sang XML1
+        extraItems.push({
+          id: `plan_xml1_doituong_${item.maLk}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          maLk: item.maLk,
+          maBa: item.maBa,
+          hoTen: item.hoTen,
+          ngayVao: item.ngayVao,
+          ngayRa: item.ngayRa,
+          tuNgay: item.tuNgay,
+          denNgay: item.denNgay,
+          tab: "XML1",
+          stt: "1",
+          maDichVu: "MA_DOITUONG_KCB",
+          tenDichVu: "Mã đối tượng KCB",
+          field: "MA_DOITUONG_KCB",
+          oldValue: (dossier?.patient?.MA_DOITUONG_KCB || item.oldValue || "").trim(),
+          newValue: item.newValue,
+          lyDo: `${item.lyDo || "Điều chỉnh MA_DOITUONG_KCB"} (Đồng bộ XML1 theo XML14)`,
+          createdAt: new Date().toISOString(),
+        });
+      }
+    }
+
     setCorrectionPlan((prev) => {
-      const filtered = prev.filter(
-        (x) =>
-          !(
-            x.maLk === item.maLk &&
-            x.tab === item.tab &&
-            x.stt === item.stt &&
-            x.field === item.field
-          ),
-      );
-      const next = [item, ...filtered];
+      const allToSave = [item, ...extraItems];
+      const saveKeys = new Set(allToSave.map((x) => `${x.maLk}_${x.tab}_${x.stt}_${x.field}`));
+      const filtered = prev.filter((x) => !saveKeys.has(`${x.maLk}_${x.tab}_${x.stt}_${x.field}`));
+      const next = [...allToSave, ...filtered];
       saveCorrectionPlan(next);
       return next;
     });
-    setNotice(`Đã thêm vào kế hoạch sửa: ${item.tab}.${item.field} của BN ${item.hoTen}`);
+
+    if (extraItems.length > 0) {
+      setNotice(
+        `✓ Đã thêm vào kế hoạch sửa: ${item.tab}.${item.field} của BN ${item.hoTen} (Đã tự động đồng bộ cả ${extraItems.map((e) => e.tab).join(", ")})!`,
+      );
+    } else {
+      setNotice(`Đã thêm vào kế hoạch sửa: ${item.tab}.${item.field} của BN ${item.hoTen}`);
+    }
   };
 
   const handleSaveCorrectionItems = (items: CorrectionItem[], successMessage?: string) => {
@@ -444,9 +499,13 @@ export function HomePage() {
   ) => {
     const sttStr = String(stt).trim();
     const dvuStr = maDichVu?.trim();
+    const isDoiTuong = dvuStr === "MA_DOITUONG_KCB";
     setCorrectionPlan((prev) => {
       const next = prev.filter((x) => {
         const matchMaLk = x.maLk === maLk;
+        if (isDoiTuong && matchMaLk && x.field === "MA_DOITUONG_KCB") {
+          return false; // Khôi phục cả XML1 và XML14 đối với trường MA_DOITUONG_KCB
+        }
         const matchTab = x.tab === tab;
         const matchStt = String(x.stt).trim() === sttStr;
         const matchService = Boolean(dvuStr && x.maDichVu && x.maDichVu.trim() === dvuStr);
@@ -455,7 +514,11 @@ export function HomePage() {
       saveCorrectionPlan(next);
       return next;
     });
-    setNotice(`✓ Đã khôi phục dòng ${tab} (STT ${stt}) về dữ liệu ban đầu!`);
+    setNotice(
+      isDoiTuong
+        ? `✓ Đã khôi phục MA_DOITUONG_KCB (Đồng bộ cả XML1 & XML14) về dữ liệu ban đầu!`
+        : `✓ Đã khôi phục dòng ${tab} (STT ${stt}) về dữ liệu ban đầu!`,
+    );
   };
 
   const handleResetMultipleRecords = (keys: { maLk: string; tab: string; stt: string }[]) => {
@@ -820,6 +883,7 @@ export function HomePage() {
       XML3: analysis?.xml3Warnings ?? [],
       XML4: analysis?.xml4Warnings ?? [],
       XML7: analysis?.xml7Warnings ?? [],
+      XML14: analysis?.xml14Warnings ?? [],
     };
     if (analysis?.allValidationWarnings) {
       for (const w of analysis.allValidationWarnings) {
@@ -5004,7 +5068,10 @@ function ValidationTable({
       extractedCurrent ||
       (targetCode === "1.15" ? "1.16" : "1.15");
 
-    const item: CorrectionItem = {
+    const items: CorrectionItem[] = [];
+
+    // Luôn tạo item cho XML1
+    items.push({
       id: `plan_xml1_doituong_${w.MA_LK}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       maLk: w.MA_LK,
       maBa: w.MA_BN || dossier?.patient?.MA_BN || "",
@@ -5014,7 +5081,7 @@ function ValidationTable({
       tuNgay,
       denNgay,
       tab: "XML1",
-      stt: String(w.detailIndex || "1"),
+      stt: "1",
       maDichVu: "MA_DOITUONG_KCB",
       tenDichVu: "Mã đối tượng KCB",
       field: "MA_DOITUONG_KCB",
@@ -5022,11 +5089,42 @@ function ValidationTable({
       newValue: targetCode,
       lyDo: reason,
       createdAt: new Date().toISOString(),
-    };
+    });
 
+    // Nếu hồ sơ có bảng XML14 (Giấy hẹn khám lại), tự động tạo thêm mục sửa cho XML14
+    const xml14Table = dossier?.tables?.XML14 || dossier?.tables?.["XML14"];
+    if (xml14Table && xml14Table.rows && xml14Table.rows.length > 0) {
+      xml14Table.rows.forEach((row14, idx) => {
+        const rowStt = String(row14.STT || idx + 1);
+        const oldVal14 = (row14.MA_DOITUONG_KCB || currentCode || "").trim();
+        items.push({
+          id: `plan_xml14_doituong_${w.MA_LK}_${rowStt}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          maLk: w.MA_LK,
+          maBa: w.MA_BN || dossier?.patient?.MA_BN || "",
+          hoTen: w.HO_TEN || dossier?.patient?.HO_TEN || "",
+          ngayVao,
+          ngayRa,
+          tuNgay,
+          denNgay,
+          tab: "XML14",
+          stt: rowStt,
+          maDichVu: "MA_DOITUONG_KCB",
+          tenDichVu: "Mã đối tượng KCB (Giấy hẹn khám XML14)",
+          field: "MA_DOITUONG_KCB",
+          oldValue: oldVal14,
+          newValue: targetCode,
+          lyDo: `${reason} (Đồng bộ XML14 theo XML1)`,
+          createdAt: new Date().toISOString(),
+        });
+      });
+    }
+
+    const hasXml14 = items.some((it) => it.tab === "XML14");
     onSaveCorrectionItems(
-      [item],
-      `✓ Đã chuyển MA_DOITUONG_KCB của BN ${item.hoTen || w.MA_LK} sang mã ${targetCode}!`,
+      items,
+      hasXml14
+        ? `✓ Đã chuyển MA_DOITUONG_KCB của BN ${items[0].hoTen || w.MA_LK} sang mã ${targetCode} (Đồng bộ cả XML1 & XML14)!`
+        : `✓ Đã chuyển MA_DOITUONG_KCB của BN ${items[0].hoTen || w.MA_LK} sang mã ${targetCode}!`,
     );
   };
 
@@ -5051,7 +5149,12 @@ function ValidationTable({
     if (targets.length === 0) return;
 
     const newItems: CorrectionItem[] = [];
+    const processedKeys = new Set<string>();
+
     for (const { warning: w, suggestion } of targets) {
+      if (processedKeys.has(w.MA_LK)) continue;
+      processedKeys.add(w.MA_LK);
+
       const dossier = analysis?.dossiers?.find((d) => d.maLk === w.MA_LK);
       const ngayVao = dossier?.patient?.NGAY_VAO || "";
       const ngayRa = dossier?.patient?.NGAY_RA || "";
@@ -5065,6 +5168,7 @@ function ValidationTable({
         extractedCurrent ||
         (suggestion.code === "1.15" ? "1.16" : "1.15");
 
+      // Item XML1
       newItems.push({
         id: `plan_xml1_doituong_${w.MA_LK}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
         maLk: w.MA_LK,
@@ -5075,7 +5179,7 @@ function ValidationTable({
         tuNgay,
         denNgay,
         tab: "XML1",
-        stt: String(w.detailIndex || "1"),
+        stt: "1",
         maDichVu: "MA_DOITUONG_KCB",
         tenDichVu: "Mã đối tượng KCB",
         field: "MA_DOITUONG_KCB",
@@ -5084,12 +5188,40 @@ function ValidationTable({
         lyDo: suggestion.reason,
         createdAt: new Date().toISOString(),
       });
+
+      // Item XML14 nếu có
+      const xml14Table = dossier?.tables?.XML14 || dossier?.tables?.["XML14"];
+      if (xml14Table && xml14Table.rows && xml14Table.rows.length > 0) {
+        xml14Table.rows.forEach((row14, idx) => {
+          const rowStt = String(row14.STT || idx + 1);
+          const oldVal14 = (row14.MA_DOITUONG_KCB || currentCode || "").trim();
+          newItems.push({
+            id: `plan_xml14_doituong_${w.MA_LK}_${rowStt}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+            maLk: w.MA_LK,
+            maBa: w.MA_BN || dossier?.patient?.MA_BN || "",
+            hoTen: w.HO_TEN || dossier?.patient?.HO_TEN || "",
+            ngayVao,
+            ngayRa,
+            tuNgay,
+            denNgay,
+            tab: "XML14",
+            stt: rowStt,
+            maDichVu: "MA_DOITUONG_KCB",
+            tenDichVu: "Mã đối tượng KCB (Giấy hẹn khám XML14)",
+            field: "MA_DOITUONG_KCB",
+            oldValue: oldVal14,
+            newValue: suggestion.code,
+            lyDo: `${suggestion.reason} (Đồng bộ XML14 theo XML1)`,
+            createdAt: new Date().toISOString(),
+          });
+        });
+      }
     }
 
     if (newItems.length > 0) {
       onSaveCorrectionItems(
         newItems,
-        `✓ Đã tự động điều chỉnh MA_DOITUONG_KCB cho ${newItems.length} hồ sơ theo gợi ý chuẩn!`,
+        `✓ Đã tự động điều chỉnh MA_DOITUONG_KCB cho ${processedKeys.size} hồ sơ theo gợi ý chuẩn (Đã đồng bộ XML1 & XML14 nếu có)!`,
       );
       setSelectedWarningIds(new Set());
     }
@@ -5267,7 +5399,7 @@ function ValidationTable({
   }, [warnings, columnFilters, sortConfig, patientQuery]);
 
   const doiTuongSuggestionsList = useMemo(() => {
-    if (source !== "XML1") return [];
+    if (source !== "XML1" && source !== "XML14") return [];
     return displayWarnings
       .map((w) => {
         const s = extractSuggestedDoiTuongKcb(w);
@@ -5437,8 +5569,8 @@ function ValidationTable({
             </div>
           )}
 
-          {/* Thanh thao tác nhanh cho MA_DOITUONG_KCB XML1 - Đóng băng đầu trang */}
-          {source === "XML1" && doiTuongSuggestionsList.length > 0 && (
+          {/* Thanh thao tác nhanh cho MA_DOITUONG_KCB XML1 & XML14 - Đóng băng đầu trang */}
+          {(source === "XML1" || source === "XML14") && doiTuongSuggestionsList.length > 0 && (
             <div className="sticky top-0 z-30 mb-2 flex flex-wrap items-center justify-between gap-3 rounded-2xl border-2 border-teal-500 bg-teal-50/95 p-3 shadow-md backdrop-blur-xs animate-in fade-in duration-150">
               <div className="flex items-center gap-2.5">
                 <span className="flex h-7 w-7 items-center justify-center rounded-full bg-teal-700 text-white text-xs font-black shadow-xs">
