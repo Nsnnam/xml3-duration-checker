@@ -2125,7 +2125,14 @@ export function getBedDailyIntervals(record: Xml3Record, recordIndex: number): B
 export function addBedWarnings(
   records: Xml3Record[],
   patientsMap?: Map<string, PatientInfo>,
+  options?: { minSamePatientBedOverlapMinutes?: number },
 ): Xml3Record[] {
+  const minSamePatientOverlap = Math.max(
+    0,
+    Number.isFinite(Number(options?.minSamePatientBedOverlapMinutes))
+      ? Number(options?.minSamePatientBedOverlapMinutes)
+      : 60,
+  );
   const result: Xml3Record[] = records.map((r) => ({ ...r }));
 
   // 1. Kiểm tra thiếu mã giường cho chi phí ngày giường (MA_NHOM = 14 hoặc 15)
@@ -2245,7 +2252,10 @@ export function addBedWarnings(
           const overlapStart = rA.NGAY_TH_YL > rB.NGAY_TH_YL ? rA.NGAY_TH_YL : rB.NGAY_TH_YL;
           const overlapEnd = rA.NGAY_KQ < rB.NGAY_KQ ? rA.NGAY_KQ : rB.NGAY_KQ;
           const overlapMins = minutesBetween(overlapStart, overlapEnd);
-          if (overlapMins !== null && overlapMins > 0) {
+          const meetsThreshold =
+            overlapMins !== null &&
+            (minSamePatientOverlap <= 0 ? overlapMins > 0 : overlapMins >= minSamePatientOverlap);
+          if (meetsThreshold) {
             overlapPairs.push({ idxA, idxB, overlapMins });
           }
         }
@@ -4036,6 +4046,7 @@ export async function analyzeXml3File(
     groupCodes?: string[];
     checkMaBenhKtForDoiTuong?: boolean;
     onlyPtttIcd9?: boolean;
+    minSamePatientBedOverlapMinutes?: number;
   },
 ): Promise<Xml3Analysis> {
   const text = await file.text();
@@ -4155,7 +4166,7 @@ export async function analyzeXml3File(
   if (!tableFiles && !hasOtherXml)
     throw new Error(`${file.name}: không tìm thấy FILEHOSO có LOAIHOSO=XML3`);
 
-  const recordsWithBed = addBedWarnings(rawRecords, patients);
+  const recordsWithBed = addBedWarnings(rawRecords, patients, options);
   const recordsWithMachines = addDuplicateMachineWarnings(recordsWithBed, options);
   const records = addTimeOverlapWarnings(recordsWithMachines, options);
   const warnings = records.filter(isWarning);
@@ -4224,6 +4235,7 @@ export async function analyzeXml3Files(
     groupCodes?: string[];
     checkMaBenhKtForDoiTuong?: boolean;
     onlyPtttIcd9?: boolean;
+    minSamePatientBedOverlapMinutes?: number;
   },
 ): Promise<BatchAnalysis> {
   const allRecords: Xml3Record[] = [];
@@ -4460,7 +4472,7 @@ export async function analyzeXml3Files(
   allRecords.splice(0, allRecords.length, ...updatedRecordsWithTimeOverlap);
 
   // Quét kiểm tra tiền giường & giường nằm ghép KT251 trên toàn bộ các file (cross-patient / cross-file)
-  const updatedRecordsWithBeds = addBedWarnings(allRecords, sharedPatients);
+  const updatedRecordsWithBeds = addBedWarnings(allRecords, sharedPatients, options);
   allRecords.splice(0, allRecords.length, ...updatedRecordsWithBeds);
 
   const updatedXml3Warnings = allRecords.filter(isWarning).map(toXml3Warning);

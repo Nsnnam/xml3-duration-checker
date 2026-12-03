@@ -1,6 +1,6 @@
 {
   "name": "xml3-duration-checker",
-  "version": "2.26.10",
+  "version": "2.27.0",
   "private": true,
   "type": "module",
   "scripts": {

@@ -64,7 +64,13 @@ export function DirectEditModal({
   initialField?: string;
   correctionPlan?: CorrectionItem[];
   onSaveCorrection: (item: CorrectionItem) => void;
-  onResetCorrection?: (maLk: string, tab: string, stt: string, maDichVu?: string) => void;
+  onResetCorrection?: (
+    maLk: string,
+    tab: string,
+    stt: string,
+    maDichVu?: string,
+    ngayThYl?: string,
+  ) => void;
 }) {
   const effectiveTab = customRow?.tab || source;
   const patient = record?.patient || warning?.patient;
@@ -74,6 +80,8 @@ export function DirectEditModal({
   const ngayVao = customRow?.ngayVao || patient?.NGAY_VAO || "";
   const ngayRa = customRow?.ngayRa || customRow?.row?.NGAY_RA || patient?.NGAY_RA || "";
   const stt = customRow?.stt || record?.STT || String(warning?.detailIndex || "1");
+  const originalThYl = (record?.NGAY_TH_YL || customRow?.row?.NGAY_TH_YL || "").trim();
+  const originalYl = (record?.NGAY_YL || customRow?.row?.NGAY_YL || "").trim();
   const maDichVu =
     record?.MA_DICH_VU ||
     warning?.MA_DICH_VU ||
@@ -89,23 +97,38 @@ export function DirectEditModal({
     customRow?.row?.TEN_VAT_TU ||
     "";
 
-  // Tìm các mục đã được lập kế hoạch sửa trước đó cho dòng này (từ sửa lẻ hoặc sửa hàng loạt)
+  // Tìm các mục đã được lập kế hoạch sửa trước đó cho dòng này (đối chiếu chính xác STT và NGAY_TH_YL gốc)
   const existingPlannedMap = useMemo(() => {
     const map = new Map<string, CorrectionItem>();
     if (!correctionPlan || correctionPlan.length === 0) return map;
+    const sttStr = String(stt).trim();
+    const dvStr = maDichVu.trim();
+
     for (const item of correctionPlan) {
-      const matchMaLk = item.maLk === maLk;
-      const matchTab = item.tab === effectiveTab;
-      const matchStt = String(item.stt).trim() === String(stt).trim();
-      const matchService = Boolean(
-        item.maDichVu && maDichVu && item.maDichVu.trim() === maDichVu.trim(),
-      );
-      if (matchMaLk && matchTab && (matchStt || matchService)) {
+      if (item.maLk !== maLk || item.tab !== effectiveTab) continue;
+      const itemStt = String(item.stt || "").trim();
+      const itemDv = (item.maDichVu || "").trim();
+      const itemTh = (item.ngayThYl || "").trim();
+
+      const matchStt = sttStr !== "" && itemStt === sttStr;
+      const matchService = dvStr !== "" && itemDv === dvStr;
+      const matchThYl = originalThYl !== "" && itemTh === originalThYl;
+
+      let isMatch = false;
+      if (effectiveTab === "XML3" && itemTh && originalThYl) {
+        isMatch = matchThYl && (matchStt || matchService);
+      } else if (sttStr && itemStt) {
+        isMatch = matchStt && (!itemDv || !dvStr || matchService);
+      } else if (effectiveTab !== "XML3") {
+        isMatch = matchService;
+      }
+
+      if (isMatch) {
         map.set(item.field, item);
       }
     }
     return map;
-  }, [correctionPlan, maLk, effectiveTab, stt, maDichVu]);
+  }, [correctionPlan, maLk, effectiveTab, stt, maDichVu, originalThYl]);
 
   const existingPlannedItems = useMemo(
     () => Array.from(existingPlannedMap.values()),
@@ -650,6 +673,8 @@ export function DirectEditModal({
       stt,
       maDichVu: maDichVu || selectedField,
       tenDichVu: tenDichVu || (customRow ? getFieldLabel(selectedField) : selectedField),
+      ngayThYl: originalThYl || undefined,
+      ngayYl: originalYl || undefined,
       field: selectedField,
       oldValue: currentOldValue,
       newValue: trimmedVal,
@@ -715,6 +740,11 @@ export function DirectEditModal({
               {tenDichVu && <span className="text-slate-800 font-medium ml-1">— {tenDichVu}</span>}
             </div>
           )}
+          {originalThYl && (
+            <div className="rounded bg-teal-50 border border-teal-200 px-1.5 py-0.5 text-[10.5px] font-mono text-teal-800 font-bold">
+              ⏱️ TH gốc: {formatDisplayDateTime(originalThYl)} ({originalThYl})
+            </div>
+          )}
         </div>
 
         {/* Form chỉnh sửa có cuộn nếu dài */}
@@ -750,7 +780,7 @@ export function DirectEditModal({
                           "Khôi phục dòng này về dữ liệu XML ban đầu (hủy khỏi kế hoạch sửa)?",
                         )
                       ) {
-                        onResetCorrection(maLk, effectiveTab, stt, maDichVu);
+                        onResetCorrection(maLk, effectiveTab, stt, maDichVu, originalThYl);
                         onClose();
                       }
                     }}
@@ -1765,7 +1795,7 @@ export function DirectEditModal({
                     if (
                       confirm("Khôi phục dòng này về dữ liệu XML ban đầu (hủy khỏi kế hoạch sửa)?")
                     ) {
-                      onResetCorrection(maLk, effectiveTab, stt, maDichVu);
+                      onResetCorrection(maLk, effectiveTab, stt, maDichVu, originalThYl);
                       onClose();
                     }
                   }}
@@ -2161,7 +2191,13 @@ export function CorrectionPlanModal({
                                 className="text-[10px] text-slate-500 truncate max-w-xs"
                                 title={item.tenDichVu}
                               >
+                                {item.maDichVu ? `[${item.maDichVu}] ` : ""}
                                 {item.tenDichVu}
+                              </div>
+                            )}
+                            {item.ngayThYl && (
+                              <div className="text-[10px] font-mono font-semibold text-teal-700 mt-0.5">
+                                ⏱️ TH gốc: {formatDisplayDateTime(item.ngayThYl)} ({item.ngayThYl})
                               </div>
                             )}
                           </td>

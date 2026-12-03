@@ -29,7 +29,11 @@
 | Tùy chỉnh màu| Tùy chỉnh bảng màu riêng biệt cho từng loại cảnh báo (12 nhóm), kèm Color picker, Palette mẫu và lưu `localStorage` |
 | Bộ lọc lỗi  | Thanh Filter Chips lọc theo 12 nhóm cảnh báo, hiển thị swatch màu tùy chỉnh và tự động chuyển tab tương ứng |
 | XML4        | Với XML3 `MA_NHOM=2`, đối chiếu `MA_DICH_VU`/`NGAY_KQ`, cảnh báo thiếu `KET_LUAN`/`NGAY_KQ`, kèm mã và tên dịch vụ                             |
-| Giường      | Cảnh báo KT251: phát hiện giường nằm ghép (> 4 giờ), giường gối đầu liên tiếp (≥ 2 ngày), trùng mốc phút chuyển tiếp (12:00 ➔ 12:00), kê giường vượt giờ ra viện (`NGAY_KQ > NGAY_RA`), thiếu `MA_GIUONG`; áp dụng nguyên tắc giám định thực tế: giữ lại 01 giường cao nhất / vào trước (0 đ XT), chỉ xuất toán các giường thứ 2 trở đi; phân loại vượt giờ ra viện là cảnh báo thủ tục |
+| Trùng khoảng TG| Rà soát **trùng khoảng thời gian (Interval Overlap)** giữa các dịch vụ của cùng người bệnh (`[NGAY_TH_YL, NGAY_KQ]`), hiển thị nổi bật trên chip bộ lọc và nội dung cảnh báo |
+| Ngày giường > 1| Cảnh báo trùng ngày giường cùng người bệnh với **ngưỡng giao thoa tùy chọn (mặc định 60 phút)**; nếu thời gian giao thoa nhỏ hơn ngưỡng cấu hình sẽ tự động bỏ qua không cảnh báo |
+| Giường KT251| Cảnh báo KT251: phát hiện giường nằm ghép (> 4 giờ), giường gối đầu liên tiếp (≥ 2 ngày), trùng mốc phút chuyển tiếp (12:00 ➔ 12:00), kê giường vượt giờ ra viện (`NGAY_KQ > NGAY_RA`), thiếu `MA_GIUONG`; áp dụng nguyên tắc giám định thực tế: giữ lại 01 giường cao nhất / vào trước (0 đ XT), chỉ xuất toán các giường thứ 2 trở đi; phân loại vượt giờ ra viện là cảnh báo thủ tục |
+| ICD-9-CM (TT21)| Rà soát & gợi ý mã `MA_PTTT_QT` (ICD-9-CM Volume 3) cho XML3 và tổng hợp vào XML1; hỗ trợ tùy chọn **chỉ rà soát nhóm Phẫu thuật (8) & Thủ thuật (18)** (mặc định bật) |
+| Đối tượng KCB | Rà soát `MA_DOITUONG_KCB` (`1.15` / `1.16` theo Phụ lục II TT01/2025, `1.7` khi `NGAY_SINH` trùng ngày `NGAY_VAO`), tự động đồng bộ chéo với **XML14** (Giấy hẹn khám theo QĐ 3176) |
 | Báo cáo KT251| Nút **📊 Báo cáo & Infographics**: tùy chỉnh tên đơn vị (mặc định: **Bệnh viện hữu nghị Lạc Việt**), xuất Infographic HTML tương tác đa chiều (lọc theo loại lỗi, khoa phòng, rủi ro, xuất Excel đối chiếu trực tiếp từ Infographic), xuất Báo cáo chuyên đề Markdown (.md), tải Slide PowerPoint (.pptx) và xuất bảng đối chiếu Excel |
 | Đa chọn Shift/Ctrl| Giữ phím `Shift` để chọn hàng loạt dải dòng (range selection) hoặc phím `Ctrl` để thêm/bớt chọn linh hoạt trên bảng dữ liệu XML3 và bảng cảnh báo |
 | Tùy biến cột| Tùy chỉnh ẩn/hiện cột và kéo thả viền cột (resizable) trên **TẤT CẢ các tab** (XML1, XML2, XML3, XML4); tự động lưu cấu hình vào localStorage|
@@ -42,7 +46,7 @@
 | Sửa mọi dòng | Chế độ **✏️ Cho phép sửa mọi dòng (XML 1 - 15)** trong Hồ sơ BN: sửa bất kỳ trường nào của bất kỳ bảng nào kể cả không có cảnh báo để đưa vào Kế hoạch sửa |
 | XML7        | Kiểm tra `NGOAITRU_TUNGAY` không được nhỏ hơn ngày ra viện `NGAY_RA`; gợi ý sửa thông minh `+1 ngày` sau ngày ra viện |
 | Sửa hàng loạt| Tính năng **⚡ Sửa hàng loạt** trên từng tab cảnh báo: giảm thời lượng, sao chép kết luận XML4, sửa thời gian cho nhiều dịch vụ cùng lúc |
-| Kế hoạch sửa | Quản lý **Kế hoạch chỉnh sửa tự động (Correction Plan)**: lưu trữ danh sách cần sửa, xuất file JSON nạp vào Extension VNPT HIS và xuất file Excel đối soát |
+| Kế hoạch sửa | Quản lý **Kế hoạch chỉnh sửa tự động (Correction Plan)**: đối chiếu chính xác theo cả `STT` và **thời gian thực hiện y lệnh gốc (`NGAY_TH_YL`)** khi 1 bệnh nhân dùng cùng dịch vụ nhiều lần; lưu trữ danh sách cần sửa, xuất file JSON/Excel nạp vào Extension VNPT HIS |
 | Báo cáo     | Xuất XLSX XML3 gồm `Tóm tắt`, `Chi tiết`, `Nhật ký` (kèm cột `MA_MAY`); xuất riêng danh sách cảnh báo XML1/XML2/XML4                           |
 | Phát hành   | Bản web portable và single HTML offline                                                                                                        |
 
@@ -87,7 +91,7 @@ Artifact được tạo tại `releases/web/` và `releases/single-page/xml3-dur
 
 ## Phiên bản
 
-Phiên bản hiện tại: **2.18.0** · ngày **2026-11-21** · múi giờ **Asia/Ho_Chi_Minh (GMT+7)**. Xem [CHANGELOG.md](CHANGELOG.md) để biết lịch sử thay đổi.
+Phiên bản hiện tại: **2.27.0** · ngày **2026-12-03** · múi giờ **Asia/Ho_Chi_Minh (GMT+7)**. Xem [CHANGELOG.md](CHANGELOG.md) để biết lịch sử thay đổi.
 
 ## Tác giả và hỗ trợ
 

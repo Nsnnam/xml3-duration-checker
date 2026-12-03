@@ -2713,6 +2713,60 @@ const docXml14Valid = createMockXml14Doc([createMockXml14Element("2440318", "1.1
 const w14Valid = readXml14Warnings(docXml14Valid, mockPatients14);
 assert.equal(w14Valid.length, 0);
 
+// 32. Kiểm tra ngưỡng giao thoa thời gian tối thiểu cho Ngày giường > 1 (cùng BN) (mặc định 60 phút)
+const bedOverlapRec1 = evaluateRecord(
+  {
+    MA_LK: "LK_BED_OVERLAP",
+    MA_BN: "BN_BED_1",
+    HO_TEN: "TRAN VAN BED",
+    STT: "1",
+    MA_NHOM: "14",
+    MA_DICH_VU: "G01",
+    TEN_DICH_VU: "Giường điều trị 1",
+    MA_GIUONG: "G101",
+    NGAY_YL: "202612020800",
+    NGAY_TH_YL: "202612020800",
+    NGAY_KQ: "202612021230",
+    SO_LUONG: "0.5",
+    DON_GIA: "200000",
+  },
+  "bed.xml",
+);
+const bedOverlapRec2 = evaluateRecord(
+  {
+    MA_LK: "LK_BED_OVERLAP",
+    MA_BN: "BN_BED_1",
+    HO_TEN: "TRAN VAN BED",
+    STT: "2",
+    MA_NHOM: "14",
+    MA_DICH_VU: "G02",
+    TEN_DICH_VU: "Giường điều trị 2",
+    MA_GIUONG: "G102",
+    NGAY_YL: "202612021200",
+    NGAY_TH_YL: "202612021200", // Giao thoa 30 phút (12:00 -> 12:30)
+    NGAY_KQ: "202612021800",
+    SO_LUONG: "0.5",
+    DON_GIA: "200000",
+  },
+  "bed.xml",
+);
+
+// Mặc định 60 phút -> giao thoa 30 phút KHÔNG cảnh báo Ngày giường > 1
+const bedDefaultRes = addBedWarnings([bedOverlapRec1, bedOverlapRec2]);
+assert.equal(
+  bedDefaultRes.filter((r) => r.hasBedWarning && r.bedWarningType === "multiple-beds").length,
+  0,
+);
+
+// Tùy chọn ngưỡng 20 phút -> giao thoa 30 phút CÓ cảnh báo Ngày giường > 1
+const bedCustom20Res = addBedWarnings([bedOverlapRec1, bedOverlapRec2], undefined, {
+  minSamePatientBedOverlapMinutes: 20,
+});
+assert.equal(
+  bedCustom20Res.filter((r) => r.hasBedWarning && r.bedWarningType === "multiple-beds").length,
+  2,
+);
+
 console.log(
-  "All tests passed: XML1 CCCD validation, Z00.0 & Z30.1 validation, XML3 duplicate machine time validation, XML7 NGOAITRU_TUNGAY < NGAY_RA validation (+1 day suggestion), duplicate machine excel export, KT251 bed sharing & multi-day & minute duplicate validation & workbook export, warning colors & column filter/sort helpers, TT01 Appendix 2 & QĐ 3276 MA_DOITUONG_KCB validation, XML14 MA_DOITUONG_KCB cross-validation (QĐ 3176), TT12 Bảng 6 machine catalog audit, TT12 Bảng 1 multi-department ';' validation, interval overlap detection, Vietnamese tone search, and ICD-9-CM Volume 3 (onlyPtttIcd9 group 8 & 18 audit) OK",
+  "All tests passed: XML1 CCCD validation, Z00.0 & Z30.1 validation, XML3 duplicate machine time validation, XML7 NGOAITRU_TUNGAY < NGAY_RA validation (+1 day suggestion), duplicate machine excel export, KT251 bed sharing & multi-day & minute duplicate validation & workbook export, warning colors & column filter/sort helpers, TT01 Appendix 2 & QĐ 3276 MA_DOITUONG_KCB validation, XML14 MA_DOITUONG_KCB cross-validation (QĐ 3176), TT12 Bảng 6 machine catalog audit, TT12 Bảng 1 multi-department ';' validation, interval overlap detection, Vietnamese tone search, ICD-9-CM Volume 3 (onlyPtttIcd9 group 8 & 18 audit), and minSamePatientBedOverlapMinutes threshold OK",
 );

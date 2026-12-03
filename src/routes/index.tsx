@@ -25,6 +25,7 @@ import {
   DURATION_LIMIT_MINUTES,
   GROUP_OPTIONS,
   analyzeXml3Files,
+  isWarning,
   isValidMaMay,
   isMandatoryMachineService,
   isDurationCheckApplicableGroup,
@@ -319,6 +320,7 @@ type SummaryFocus =
 const CHECK_TIME_OVERLAP_STORAGE_KEY = "nsn-xmlcheck-check-time-overlap";
 const CHECK_MA_BENH_KT_STORAGE_KEY = "nsn-xmlcheck-check-ma-benh-kt-doi-tuong";
 const ONLY_PTTT_ICD9_STORAGE_KEY = "nsn-xmlcheck-only-pttt-icd9";
+const MIN_BED_OVERLAP_MINUTES_STORAGE_KEY = "nsn-xmlcheck-min-bed-overlap-minutes";
 
 export function HomePage() {
   const [view, setView] = useState<View>("checker");
@@ -349,6 +351,18 @@ export function HomePage() {
       return saved !== null ? JSON.parse(saved) : true;
     } catch {
       return true;
+    }
+  });
+  const [minBedOverlapMinutes, setMinBedOverlapMinutes] = useState<number>(() => {
+    try {
+      const saved = localStorage.getItem(MIN_BED_OVERLAP_MINUTES_STORAGE_KEY);
+      if (saved !== null) {
+        const parsed = Number(JSON.parse(saved));
+        if (Number.isFinite(parsed) && parsed >= 0) return parsed;
+      }
+      return 60;
+    } catch {
+      return 60;
     }
   });
   const [patientQuery, setPatientQuery] = useState("");
@@ -454,15 +468,20 @@ export function HomePage() {
     }
   };
 
+  const getCorrectionPlanItemKey = (x: CorrectionItem) => {
+    const thKey = x.tab === "XML3" ? `_${(x.ngayThYl || "").trim()}` : "";
+    return `${x.maLk}_${x.tab}_${String(x.stt).trim()}${thKey}_${x.field}`;
+  };
+
   const handleSaveCorrectionItems = (items: CorrectionItem[], successMessage?: string) => {
     if (items.length === 0) return;
     setCorrectionPlan((prev) => {
       const map = new Map<string, CorrectionItem>();
       for (const x of prev) {
-        map.set(`${x.maLk}_${x.tab}_${x.stt}_${x.field}`, x);
+        map.set(getCorrectionPlanItemKey(x), x);
       }
       for (const x of items) {
-        map.set(`${x.maLk}_${x.tab}_${x.stt}_${x.field}`, x);
+        map.set(getCorrectionPlanItemKey(x), x);
       }
       const next = Array.from(map.values());
       saveCorrectionPlan(next);
@@ -496,9 +515,11 @@ export function HomePage() {
     tab: string,
     stt: string,
     maDichVu?: string,
+    ngayThYl?: string,
   ) => {
     const sttStr = String(stt).trim();
     const dvuStr = maDichVu?.trim();
+    const thStr = ngayThYl?.trim() || "";
     const isDoiTuong = dvuStr === "MA_DOITUONG_KCB";
     setCorrectionPlan((prev) => {
       const next = prev.filter((x) => {
@@ -507,9 +528,18 @@ export function HomePage() {
           return false; // Khôi phục cả XML1 và XML14 đối với trường MA_DOITUONG_KCB
         }
         const matchTab = x.tab === tab;
-        const matchStt = String(x.stt).trim() === sttStr;
+        if (!matchMaLk || !matchTab) return true;
+        const matchStt = sttStr !== "" && String(x.stt).trim() === sttStr;
+        const xThStr = (x.ngayThYl || "").trim();
+        if (tab === "XML3" && thStr && xThStr) {
+          return !(matchStt && xThStr === thStr);
+        }
+        if (matchStt) return false;
         const matchService = Boolean(dvuStr && x.maDichVu && x.maDichVu.trim() === dvuStr);
-        return !(matchMaLk && matchTab && (matchStt || matchService));
+        if (tab === "XML3") {
+          return !(matchService && thStr !== "" && xThStr === thStr);
+        }
+        return !matchService;
       });
       saveCorrectionPlan(next);
       return next;
@@ -517,7 +547,7 @@ export function HomePage() {
     setNotice(
       isDoiTuong
         ? `✓ Đã khôi phục MA_DOITUONG_KCB (Đồng bộ cả XML1 & XML14) về dữ liệu ban đầu!`
-        : `✓ Đã khôi phục dòng ${tab} (STT ${stt}) về dữ liệu ban đầu!`,
+        : `✓ Đã khôi phục dòng ${tab} (STT ${stt}${thStr ? ` · TH gốc ${thStr}` : ""}) về dữ liệu ban đầu!`,
     );
   };
 
@@ -727,6 +757,8 @@ export function HomePage() {
               record.hasTtThauWarning ||
               record.hasMaMayWarning ||
               record.hasDuplicateMachineWarning ||
+              Boolean(record.hasTimeOverlapWarning) ||
+              Boolean(record.hasIcd9Warning) ||
               Boolean(record.hasZ000Warning);
             const query = patientQuery.trim();
             const matchesPatient =
@@ -750,21 +782,7 @@ export function HomePage() {
   );
 
   const filteredWarnings = useMemo(
-    () =>
-      filteredRecords.filter(
-        (record) =>
-          record.status === "warning" ||
-          record.status === "tt-thau-warning" ||
-          record.status === "ma-may-warning" ||
-          record.status === "duplicate-machine-warning" ||
-          record.hasOrderWarning ||
-          record.hasEqualWarning ||
-          record.hasBedWarning ||
-          record.hasTtThauWarning ||
-          record.hasMaMayWarning ||
-          record.hasDuplicateMachineWarning ||
-          Boolean(record.hasZ000Warning),
-      ),
+    () => filteredRecords.filter((record) => isWarning(record)),
     [filteredRecords],
   );
 
@@ -931,7 +949,13 @@ export function HomePage() {
         drugRules,
         machineRules,
         undefined,
-        { checkTimeOverlap, groupCodes, checkMaBenhKtForDoiTuong, onlyPtttIcd9 },
+        {
+          checkTimeOverlap,
+          groupCodes,
+          checkMaBenhKtForDoiTuong,
+          onlyPtttIcd9,
+          minSamePatientBedOverlapMinutes: minBedOverlapMinutes,
+        },
       );
       setSummaryFocus("warnings");
       setAlertTab("XML3");
@@ -967,7 +991,13 @@ export function HomePage() {
           nextDrugRules,
           nextMachineRules,
           undefined,
-          { checkTimeOverlap, groupCodes, checkMaBenhKtForDoiTuong, onlyPtttIcd9 },
+          {
+            checkTimeOverlap,
+            groupCodes,
+            checkMaBenhKtForDoiTuong,
+            onlyPtttIcd9,
+            minSamePatientBedOverlapMinutes: minBedOverlapMinutes,
+          },
         ),
       );
     } finally {
@@ -991,6 +1021,7 @@ export function HomePage() {
             groupCodes,
             checkMaBenhKtForDoiTuong,
             onlyPtttIcd9,
+            minSamePatientBedOverlapMinutes: minBedOverlapMinutes,
           }),
         );
       } finally {
@@ -1015,6 +1046,7 @@ export function HomePage() {
             groupCodes,
             checkMaBenhKtForDoiTuong: nextChecked,
             onlyPtttIcd9,
+            minSamePatientBedOverlapMinutes: minBedOverlapMinutes,
           }),
         );
       } finally {
@@ -1039,6 +1071,33 @@ export function HomePage() {
             groupCodes,
             checkMaBenhKtForDoiTuong,
             onlyPtttIcd9: nextChecked,
+            minSamePatientBedOverlapMinutes: minBedOverlapMinutes,
+          }),
+        );
+      } finally {
+        setBusy(false);
+      }
+    }
+  }
+
+  async function handleMinBedOverlapMinutesChange(nextMins: number) {
+    const safeMins = Math.max(0, Math.round(Number(nextMins) || 0));
+    setMinBedOverlapMinutes(safeMins);
+    try {
+      localStorage.setItem(MIN_BED_OVERLAP_MINUTES_STORAGE_KEY, JSON.stringify(safeMins));
+    } catch {
+      // ignore
+    }
+    if (files.length > 0) {
+      setBusy(true);
+      try {
+        setAnalysis(
+          await analyzeXml3Files(files, serviceRules, drugRules, machineRules, undefined, {
+            checkTimeOverlap,
+            groupCodes,
+            checkMaBenhKtForDoiTuong,
+            onlyPtttIcd9,
+            minSamePatientBedOverlapMinutes: safeMins,
           }),
         );
       } finally {
@@ -1058,6 +1117,7 @@ export function HomePage() {
             groupCodes: nextGroupCodes,
             checkMaBenhKtForDoiTuong,
             onlyPtttIcd9,
+            minSamePatientBedOverlapMinutes: minBedOverlapMinutes,
           }),
         );
       } finally {
@@ -1481,6 +1541,8 @@ export function HomePage() {
             onCheckMaBenhKtChange={handleCheckMaBenhKtChange}
             onlyPtttIcd9={onlyPtttIcd9}
             onOnlyPtttIcd9Change={handleOnlyPtttIcd9Change}
+            minBedOverlapMinutes={minBedOverlapMinutes}
+            onMinBedOverlapMinutesChange={handleMinBedOverlapMinutesChange}
             onPatientQueryChange={setPatientQuery}
             onAlertTabChange={setAlertTab}
             onSummaryFocus={focusSummary}
@@ -1820,6 +1882,8 @@ function CheckerView({
   onCheckMaBenhKtChange,
   onlyPtttIcd9,
   onOnlyPtttIcd9Change,
+  minBedOverlapMinutes = 60,
+  onMinBedOverlapMinutesChange,
   onPatientQueryChange,
   onAlertTabChange,
   onSummaryFocus,
@@ -1876,6 +1940,8 @@ function CheckerView({
   onCheckMaBenhKtChange: (checked: boolean) => void;
   onlyPtttIcd9?: boolean;
   onOnlyPtttIcd9Change?: (checked: boolean) => void;
+  minBedOverlapMinutes?: number;
+  onMinBedOverlapMinutesChange?: (mins: number) => void;
   onPatientQueryChange: (value: string) => void;
   onAlertTabChange: (value: AlertTab) => void;
   onSummaryFocus: (value: SummaryFocus) => void;
@@ -2036,7 +2102,15 @@ function CheckerView({
   }, [columnFilters]);
 
   const plannedSet = useMemo(() => {
-    return new Set(correctionPlan.map((x) => `${x.maLk}_${x.tab}_${x.stt}`));
+    const set = new Set<string>();
+    for (const x of correctionPlan) {
+      if (x.tab === "XML3") {
+        set.add(`${x.maLk}_XML3_${String(x.stt).trim()}_${(x.ngayThYl || "").trim()}`);
+      } else {
+        set.add(`${x.maLk}_${x.tab}_${String(x.stt).trim()}`);
+      }
+    }
+    return set;
   }, [correctionPlan]);
 
   const [selectedXml3Keys, setSelectedXml3Keys] = useState<Set<string>>(new Set());
@@ -2118,6 +2192,8 @@ function CheckerView({
         stt: r.STT,
         maDichVu: r.MA_DICH_VU,
         tenDichVu: r.TEN_DICH_VU,
+        ngayThYl: r.NGAY_TH_YL,
+        ngayYl: r.NGAY_YL,
         field: "NGAY_KQ",
         oldValue: r.NGAY_KQ,
         newValue: newKq,
@@ -2169,6 +2245,8 @@ function CheckerView({
         stt: r.STT,
         maDichVu: r.MA_DICH_VU,
         tenDichVu: r.TEN_DICH_VU,
+        ngayThYl: r.NGAY_TH_YL,
+        ngayYl: r.NGAY_YL,
         field: "NGAY_KQ",
         oldValue: r.NGAY_KQ,
         newValue: newKq,
@@ -2220,6 +2298,8 @@ function CheckerView({
         stt: r.STT,
         maDichVu: r.MA_DICH_VU,
         tenDichVu: r.TEN_DICH_VU,
+        ngayThYl: r.NGAY_TH_YL,
+        ngayYl: r.NGAY_YL,
         field: "NGAY_TH_YL",
         oldValue: r.NGAY_TH_YL,
         newValue: newThYl,
@@ -2265,6 +2345,8 @@ function CheckerView({
         stt: r.STT,
         maDichVu: r.MA_DICH_VU,
         tenDichVu: r.TEN_DICH_VU,
+        ngayThYl: r.NGAY_TH_YL,
+        ngayYl: r.NGAY_YL,
         field: "NGAY_YL",
         oldValue: r.NGAY_YL,
         newValue: r.NGAY_TH_YL,
@@ -2309,6 +2391,8 @@ function CheckerView({
         stt: r.STT,
         maDichVu: r.MA_DICH_VU,
         tenDichVu: r.TEN_DICH_VU || r.TEN_VAT_TU,
+        ngayThYl: r.NGAY_TH_YL,
+        ngayYl: r.NGAY_YL,
         field: "TYLE_TT",
         oldValue: r.TYLE_TT !== undefined ? String(r.TYLE_TT) : "100",
         newValue: String(targetRatio),
@@ -2838,6 +2922,48 @@ function CheckerView({
                       </p>
                     </div>
                   </label>
+                </div>
+
+                {/* Ngưỡng giao thoa thời gian tối thiểu cho Ngày giường > 1 (cùng BN) */}
+                <div className="rounded-2xl border border-rose-200 bg-rose-50/70 p-3.5 shadow-2xs transition hover:bg-rose-50">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex-1 min-w-[260px]">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="font-bold text-xs text-slate-900 flex items-center gap-1.5">
+                          <span>🛏️</span>
+                          <span>
+                            Ngưỡng thời gian giao thoa tối thiểu cảnh báo Ngày giường &gt; 1 (cùng
+                            BN)
+                          </span>
+                        </span>
+                        <span className="rounded-full bg-rose-100 px-2 py-0.5 text-[10px] font-bold text-rose-800 border border-rose-300">
+                          MẶC ĐỊNH 60 PHÚT
+                        </span>
+                      </div>
+                      <p className="mt-1 text-[11px] text-slate-600 leading-relaxed">
+                        Đối với ngày giường của <b>cùng một bệnh nhân</b>, nếu thời gian giao thoa
+                        giữa 2 dòng ngày giường <b>nhỏ hơn số phút này</b> (mặc định &lt; 60 phút)
+                        thì hệ thống sẽ <b>không cảnh báo Ngày giường &gt; 1</b>.
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="number"
+                        min={0}
+                        max={1440}
+                        step={5}
+                        value={minBedOverlapMinutes}
+                        onChange={(e) => {
+                          const val = parseInt(e.target.value, 10);
+                          if (!Number.isNaN(val) && val >= 0) {
+                            onMinBedOverlapMinutesChange?.(val);
+                          }
+                        }}
+                        className="w-20 rounded-lg border border-rose-300 bg-white px-2.5 py-1.5 text-center font-mono text-xs font-bold text-rose-900 focus:border-rose-500 focus:outline-none focus:ring-1 focus:ring-rose-300"
+                      />
+                      <span className="text-xs font-bold text-slate-600">phút</span>
+                    </div>
+                  </div>
                 </div>
               </div>
             </details>
@@ -3931,7 +4057,12 @@ function CheckerView({
                               onOpenDossier={onOpenDossier}
                               warningColors={warningColors}
                               onOpenDirectEdit={onOpenDirectEdit}
-                              isPlanned={plannedSet.has(`${record.MA_LK}_XML3_${record.STT}`)}
+                              isPlanned={
+                                plannedSet.has(
+                                  `${record.MA_LK}_XML3_${String(record.STT).trim()}_${(record.NGAY_TH_YL || "").trim()}`,
+                                ) ||
+                                plannedSet.has(`${record.MA_LK}_XML3_${String(record.STT).trim()}_`)
+                              }
                               isSelected={selectedXml3Keys.has(recordKey)}
                               onToggleSelect={(e) => handleToggleSelectXml3Row(recordKey, index, e)}
                               correctionPlan={correctionPlan}
@@ -4124,7 +4255,13 @@ function WarningRow({
   isSelected?: boolean;
   onToggleSelect?: (e: React.MouseEvent<HTMLElement> | React.ChangeEvent<HTMLInputElement>) => void;
   correctionPlan?: CorrectionItem[];
-  onResetCorrection?: (maLk: string, tab: string, stt: string, maDichVu?: string) => void;
+  onResetCorrection?: (
+    maLk: string,
+    tab: string,
+    stt: string,
+    maDichVu?: string,
+    ngayThYl?: string,
+  ) => void;
   groupCodes?: string[];
   onSaveCorrectionItems?: (items: CorrectionItem[], msg?: string) => void;
   analysis?: BatchAnalysis | null;
@@ -4133,17 +4270,30 @@ function WarningRow({
   const catMeta = WARNING_CATEGORY_CONFIG[cat];
   const customColor = warningColors?.[cat] || catMeta.defaultColor;
 
-  // Lấy các mục đã lập kế hoạch sửa cho dòng này
+  // Lấy các mục đã lập kế hoạch sửa cho dòng này (đối chiếu chính xác cả STT và NGAY_TH_YL gốc)
   const plannedItems = useMemo(() => {
     if (!correctionPlan || correctionPlan.length === 0) return [];
+    const recStt = String(record.STT || "").trim();
+    const recDv = (record.MA_DICH_VU || "").trim();
+    const recTh = (record.NGAY_TH_YL || "").trim();
+
     return correctionPlan.filter((x) => {
-      const matchMaLk = x.maLk === record.MA_LK;
-      const matchTab = x.tab === "XML3";
-      const matchStt = String(x.stt).trim() === String(record.STT).trim();
-      const matchService = Boolean(
-        x.maDichVu && record.MA_DICH_VU && x.maDichVu.trim() === record.MA_DICH_VU.trim(),
-      );
-      return matchMaLk && matchTab && (matchStt || matchService);
+      if (x.maLk !== record.MA_LK || x.tab !== "XML3") return false;
+      const xStt = String(x.stt || "").trim();
+      const xDv = (x.maDichVu || "").trim();
+      const xTh = (x.ngayThYl || "").trim();
+
+      const matchStt = recStt !== "" && xStt === recStt;
+      const matchService = recDv !== "" && xDv === recDv;
+      const matchThYl = recTh !== "" && xTh === recTh;
+
+      if (xTh && recTh) {
+        return matchThYl && (matchStt || matchService);
+      }
+      if (recStt && xStt) {
+        return matchStt && (!xDv || !recDv || matchService);
+      }
+      return false;
     });
   }, [correctionPlan, record]);
 
@@ -4155,18 +4305,7 @@ function WarningRow({
   const effectiveKq = plannedKq ? plannedKq.newValue : record.NGAY_KQ;
   const newDuration = calcDiffMinutes(effectiveTh, effectiveKq);
 
-  const isWarning =
-    record.status === "warning" ||
-    record.status === "tt-thau-warning" ||
-    record.status === "ma-may-warning" ||
-    record.status === "duplicate-machine-warning" ||
-    record.hasOrderWarning ||
-    record.hasEqualWarning ||
-    record.hasBedWarning ||
-    record.hasTtThauWarning ||
-    record.hasMaMayWarning ||
-    record.hasDuplicateMachineWarning ||
-    Boolean(record.hasZ000Warning);
+  const rowHasWarning = isWarning(record);
 
   const label = getRecordStatusLabel(record);
 
@@ -4189,7 +4328,7 @@ function WarningRow({
           ? "bg-teal-50 hover:bg-teal-100/80"
           : isPlanned
             ? "bg-emerald-50/80 hover:bg-emerald-100/80 border-l-4 border-l-emerald-500 font-medium shadow-2xs"
-            : isWarning
+            : rowHasWarning
               ? "bg-rose-50/60 hover:bg-rose-100/60"
               : "hover:bg-slate-50/80"
       }`}
@@ -4256,10 +4395,10 @@ function WarningRow({
           ) : (
             <span
               className={`inline-block rounded-full px-2 py-0.5 text-[10px] font-black uppercase tracking-tight ${
-                isWarning ? "" : "bg-slate-100 text-slate-600"
+                rowHasWarning ? "" : "bg-slate-100 text-slate-600"
               }`}
               style={
-                isWarning
+                rowHasWarning
                   ? {
                       backgroundColor: customColor,
                       color: "#ffffff",
@@ -4324,7 +4463,13 @@ function WarningRow({
                         `Khôi phục dòng XML3 (STT ${record.STT}) của BN ${record.HO_TEN || record.MA_LK} về dữ liệu ban đầu khi chưa sửa?`,
                       )
                     ) {
-                      onResetCorrection(record.MA_LK, "XML3", record.STT, record.MA_DICH_VU);
+                      onResetCorrection(
+                        record.MA_LK,
+                        "XML3",
+                        record.STT,
+                        record.MA_DICH_VU,
+                        record.NGAY_TH_YL,
+                      );
                     }
                   }}
                   className="rounded-md border border-rose-300 bg-rose-50 hover:bg-rose-100 text-rose-700 px-1.5 py-0.5 text-[10px] font-bold shadow-xs transition cursor-pointer"
@@ -4447,6 +4592,7 @@ function WarningRow({
               if (parts.length <= 1) return record.detail;
 
               const priorityParts: string[] = [];
+              const overlapParts: string[] = [];
               const otherParts: string[] = [];
               for (const p of parts) {
                 if (
@@ -4461,12 +4607,17 @@ function WarningRow({
                   p.includes("không hợp lệ")
                 ) {
                   priorityParts.push(p);
+                } else if (
+                  p.includes("Trùng khoảng thời gian thực hiện") ||
+                  p.includes("trùng khoảng thời gian")
+                ) {
+                  overlapParts.push(p);
                 } else {
                   otherParts.push(p);
                 }
               }
 
-              if (priorityParts.length === 0) return record.detail;
+              if (priorityParts.length === 0 && overlapParts.length === 0) return record.detail;
 
               return (
                 <div className="space-y-1">
@@ -4474,6 +4625,14 @@ function WarningRow({
                     <div
                       key={`prio-${idx}`}
                       className="font-bold text-rose-700 bg-rose-50/90 px-1.5 py-0.5 rounded border border-rose-200/80 leading-snug"
+                    >
+                      {msg}
+                    </div>
+                  ))}
+                  {overlapParts.map((msg, idx) => (
+                    <div
+                      key={`ov-${idx}`}
+                      className="font-semibold text-amber-800 bg-amber-50/90 px-1.5 py-0.5 rounded border border-amber-200/80 leading-snug"
                     >
                       {msg}
                     </div>
@@ -4560,7 +4719,13 @@ function WarningRow({
                             `Khôi phục dòng XML3 (STT ${record.STT}) của BN ${record.HO_TEN || record.MA_LK} về dữ liệu ban đầu khi chưa sửa?`,
                           )
                         ) {
-                          onResetCorrection(record.MA_LK, "XML3", record.STT, record.MA_DICH_VU);
+                          onResetCorrection(
+                            record.MA_LK,
+                            "XML3",
+                            record.STT,
+                            record.MA_DICH_VU,
+                            record.NGAY_TH_YL,
+                          );
                         }
                       }}
                       className="rounded border border-rose-300 bg-rose-50 hover:bg-rose-100 text-rose-700 px-1 py-0.5 text-[9px] font-bold shadow-xs transition cursor-pointer"
@@ -8284,6 +8449,31 @@ function GuideView() {
                   "Cảnh báo DVKT trùng thời gian thực hiện y lệnh cho một hoặc nhiều người bệnh trên cùng mã máy (cùng thời điểm NGAY_TH_YL).",
                 ],
                 ["KET_LUAN", "XML4", "Bắt buộc có KET_LUAN khi XML3 có MA_NHOM = 2 (CĐHA)."],
+                [
+                  "Trùng khoảng TG",
+                  "XML3",
+                  "Kiểm tra các DVKT của cùng người bệnh có khoảng thời gian thực hiện [NGAY_TH_YL, NGAY_KQ] giao nhau (> 0 phút).",
+                ],
+                [
+                  "Ngày giường > 1",
+                  "XML3 (Nhóm 14, 15)",
+                  "Cảnh báo trùng ngày giường cùng người bệnh theo ngưỡng giao thoa cấu hình (mặc định 60 phút; giao thoa dưới ngưỡng sẽ không cảnh báo).",
+                ],
+                [
+                  "MA_PTTT_QT (ICD-9)",
+                  "XML1 & XML3",
+                  "Rà soát và gợi ý mã ICD-9-CM Volume 3 (TT 21/2020/TT-BYT). Mặc định chỉ áp dụng cho nhóm Phẫu thuật (8) & Thủ thuật (18).",
+                ],
+                [
+                  "MA_DOITUONG_KCB",
+                  "XML1 & XML14",
+                  "Đối chiếu 1.15 / 1.16 (Phụ lục II TT 01/2025), 1.7 (NGAY_SINH trùng ngày NGAY_VAO) và đồng bộ chéo với XML14 (Giấy hẹn khám QĐ 3176).",
+                ],
+                [
+                  "Kế hoạch sửa & NGAY_TH_YL gốc",
+                  "XML3 & Extension",
+                  "Đối chiếu chính xác từng lần thực hiện dịch vụ theo STT và NGAY_TH_YL gốc (trước chỉnh sửa) để không đánh dấu nhầm hay sửa nhầm các dòng cùng mã dịch vụ.",
+                ],
               ].map(([field, position, role]) => (
                 <tr key={`${field}-${position}`} className="border-t border-slate-100">
                   <td className="px-3 py-3 font-mono font-semibold text-teal-700">{field}</td>

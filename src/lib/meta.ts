@@ -2,12 +2,21 @@ export const APP_META = {
   name: "NsN_XMLcheck",
   title: "NsN_XMLcheck",
   description: "Tổng hợp công cụ xử lý XML_Namns",
-  version: "2.26.10",
-  date: "2026-11-30",
+  version: "2.27.0",
+  date: "2026-12-03",
   author: "Nguyễn Sơn Nam (Nsnnam)",
   github: "https://github.com/Nsnnam/xml3-duration-checker",
   timezone: "Asia/Ho_Chi_Minh",
   changelog: [
+    {
+      version: "2.27.0",
+      date: "2026-12-03",
+      changes: [
+        "Đối chiếu chính xác theo thời gian thực hiện y lệnh gốc (NGAY_TH_YL) và STT trên XML3: Khắc phục triệt để tình trạng sửa 1 dịch vụ nhưng tất cả các dòng cùng mã dịch vụ của cùng bệnh nhân đều báo 'Đã sửa'; bổ sung đầy đủ ngayThYl gốc vào mọi thao tác sửa trực tiếp, sửa hàng loạt, bảng kế hoạch sửa và file xuất sang Extension.",
+        "Sửa lỗi hiển thị & lọc 'Trùng khoảng thời gian': Chuẩn hóa điều kiện lọc cảnh báo dùng isWarning(record) để các dòng trùng khoảng thời gian hiển thị đầy đủ nội dung, màu sắc nổi bật và số đếm chính xác trên thẻ phân loại lỗi (không bị ẩn hoặc trộn vào Thời gian thiếu).",
+        "Thêm cấu hình ngưỡng thời gian giao thoa tối thiểu cho 'Ngày giường > 1 (cùng BN)': Cho phép tùy chỉnh số phút giao thoa (mặc định 60 phút); nếu thời gian giao thoa giữa 2 dòng ngày giường cùng bệnh nhân nhỏ hơn ngưỡng này thì không cảnh báo.",
+      ],
+    },
     {
       version: "2.26.10",
       date: "2026-11-30",
