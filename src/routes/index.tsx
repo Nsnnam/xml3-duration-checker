@@ -317,7 +317,7 @@ type SummaryFocus =
   | "xml2"
   | "xml4";
 
-const CHECK_TIME_OVERLAP_STORAGE_KEY = "nsn-xmlcheck-check-time-overlap";
+const CHECK_TIME_OVERLAP_STORAGE_KEY = "nsn-xmlcheck-check-time-overlap-v2";
 const CHECK_MA_BENH_KT_STORAGE_KEY = "nsn-xmlcheck-check-ma-benh-kt-doi-tuong";
 const ONLY_PTTT_ICD9_STORAGE_KEY = "nsn-xmlcheck-only-pttt-icd9";
 const MIN_BED_OVERLAP_MINUTES_STORAGE_KEY = "nsn-xmlcheck-min-bed-overlap-minutes";
@@ -847,6 +847,15 @@ export function HomePage() {
         }
         if (warningCategoryFilter === "dupMachine") {
           return Boolean(record.hasDuplicateMachineWarning);
+        }
+        if (warningCategoryFilter === "equal") {
+          return Boolean(record.hasEqualWarning);
+        }
+        if (warningCategoryFilter === "order") {
+          return Boolean(record.hasOrderWarning);
+        }
+        if (warningCategoryFilter === "icd9") {
+          return Boolean(record.hasIcd9Warning);
         }
         return getXml3RecordCategory(record) === warningCategoryFilter;
       });
@@ -2037,6 +2046,12 @@ function CheckerView({
       }
       if (r.hasDuplicateMachineWarning && cat !== "dupMachine") {
         counts.dupMachine = (counts.dupMachine || 0) + 1;
+      }
+      if (r.hasEqualWarning && cat !== "equal") {
+        counts.equal = (counts.equal || 0) + 1;
+      }
+      if (r.hasOrderWarning && cat !== "order") {
+        counts.order = (counts.order || 0) + 1;
       }
       if (r.hasIcd9Warning && cat !== "icd9") {
         counts.icd9 = (counts.icd9 || 0) + 1;
