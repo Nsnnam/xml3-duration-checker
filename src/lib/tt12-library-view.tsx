@@ -19,6 +19,11 @@ import {
   loadExcludedDepts,
   saveExcludedDepts,
   DEFAULT_EXCLUDED_DEPTS,
+  getOrderedTt12Units,
+  saveTt12UnitOrder,
+  loadTt12PriorityUnit,
+  saveTt12PriorityUnit,
+  DEFAULT_TT12_PRIORITY_UNIT,
 } from "./tt12-library.ts";
 import { DEFAULT_TT12_CATALOGS } from "./tt12-default-data.ts";
 import { matchesTextFilter } from "./timezone.ts";
@@ -31,12 +36,150 @@ export type Tt12RowItem =
   | Tt12Bang5DichVu
   | Tt12Bang6ThietBi;
 
+type Tt12TableKey = "bang1" | "bang2" | "bang3" | "bang4" | "bang5" | "bang6";
+
+interface Tt12FieldDef {
+  key: string;
+  label: string;
+  type?: "text" | "number";
+  required?: boolean;
+  mono?: boolean;
+  placeholder?: string;
+}
+
+const TT12_TABLE_FIELDS: Record<Tt12TableKey, { title: string; fields: Tt12FieldDef[] }> = {
+  bang6: {
+    title: "Bảng 6 — Trang thiết bị y tế (MAU_06)",
+    fields: [
+      {
+        key: "maMay",
+        label: "Mã máy chuẩn (MA_MAY)",
+        required: true,
+        mono: true,
+        placeholder: "VD: CL.3[vontuco].310228",
+      },
+      {
+        key: "tenTb",
+        label: "Tên thiết bị y tế",
+        required: true,
+        placeholder: "VD: Máy chụp cắt lớp vi tính...",
+      },
+      { key: "kyHieu", label: "Model / Ký hiệu", placeholder: "VD: Access CT" },
+      { key: "tuNgay", label: "Hiệu lực từ (YYYYMMDD)", mono: true, placeholder: "VD: 20240101" },
+      {
+        key: "denNgay",
+        label: "Hết hạn hiệu lực (YYYYMMDD)",
+        mono: true,
+        placeholder: "VD: 20261231",
+      },
+      { key: "soLuuHanh", label: "Số lưu hành", mono: true },
+      { key: "congTySx", label: "Công ty sản xuất" },
+      { key: "nuocSx", label: "Nước sản xuất" },
+      { key: "namSx", label: "Năm SX", mono: true },
+      { key: "namSd", label: "Năm SD", mono: true },
+    ],
+  },
+  bang1: {
+    title: "Bảng 1 — Bộ phận chuyên môn / Khoa phòng (MAU_01)",
+    fields: [
+      {
+        key: "maKhoa",
+        label: "Mã khoa",
+        required: true,
+        mono: true,
+        placeholder: "VD: K01, K02...",
+      },
+      {
+        key: "tenKhoa",
+        label: "Tên khoa phòng",
+        required: true,
+        placeholder: "VD: Khoa Khám bệnh",
+      },
+      { key: "banKham", label: "Bàn khám" },
+      { key: "giuongPd", label: "Giường phê duyệt", type: "number", mono: true },
+      { key: "giuongTk", label: "Giường thực kê", type: "number", mono: true },
+      { key: "giuongHstc", label: "Giường HSTC", type: "number", mono: true },
+      { key: "giuongHscc", label: "Giường HSCC", type: "number", mono: true },
+      { key: "tuNgay", label: "Từ ngày (YYYYMMDD)", mono: true },
+      { key: "denNgay", label: "Đến ngày (YYYYMMDD)", mono: true },
+    ],
+  },
+  bang2: {
+    title: "Bảng 2 — Nhân lực KCB (MAU_02)",
+    fields: [
+      { key: "hoTen", label: "Họ và tên", required: true },
+      { key: "macchn", label: "Số CCHN bác sĩ", required: true, mono: true },
+      { key: "maKhoa", label: "Mã khoa", mono: true },
+      { key: "tenKhoa", label: "Tên khoa" },
+      { key: "chucDanhNn", label: "Chức danh nghề nghiệp" },
+      { key: "viTri", label: "Vị trí" },
+      { key: "phamViCm", label: "Phạm vi chuyên môn" },
+      { key: "soDinhDanh", label: "Số định danh / CCCD", mono: true },
+      { key: "ngayCapCchn", label: "Ngày cấp CCHN", mono: true },
+      { key: "noiCapCchn", label: "Nơi cấp CCHN" },
+    ],
+  },
+  bang3: {
+    title: "Bảng 3 — Thuốc & Chế phẩm máu (MAU_03)",
+    fields: [
+      { key: "maThuoc", label: "Mã thuốc", required: true, mono: true },
+      { key: "tenThuoc", label: "Tên thuốc", required: true },
+      { key: "tenHoatChat", label: "Tên hoạt chất" },
+      { key: "hamLuong", label: "Hàm lượng" },
+      { key: "donViTinh", label: "Đơn vị tính" },
+      { key: "duongDung", label: "Đường dùng" },
+      { key: "maDuongDung", label: "Mã đường dùng", mono: true },
+      { key: "dangBaoChe", label: "Dạng bào chế" },
+      { key: "soDangKy", label: "Số đăng ký", mono: true },
+      { key: "soLuong", label: "Số lượng", type: "number", mono: true },
+      { key: "donGia", label: "Đơn giá (VNĐ)", type: "number", mono: true },
+    ],
+  },
+  bang4: {
+    title: "Bảng 4 — Vật tư y tế (MAU_04)",
+    fields: [
+      { key: "maVatTu", label: "Mã vật tư", required: true, mono: true },
+      { key: "tenVatTu", label: "Tên vật tư y tế", required: true },
+      { key: "nhomVatTu", label: "Nhóm vật tư" },
+      { key: "maHieu", label: "Mã hiệu", mono: true },
+      { key: "quyCach", label: "Quy cách" },
+      { key: "soLuuHanh", label: "Số lưu hành", mono: true },
+      { key: "hangSx", label: "Hãng sản xuất" },
+      { key: "nuocSx", label: "Nước sản xuất" },
+      { key: "donViTinh", label: "Đơn vị tính" },
+      { key: "donGia", label: "Đơn giá (VNĐ)", type: "number", mono: true },
+    ],
+  },
+  bang5: {
+    title: "Bảng 5 — Dịch vụ kỹ thuật (MAU_05)",
+    fields: [
+      { key: "maDichVu", label: "Mã DVKT", required: true, mono: true },
+      { key: "tenDichVu", label: "Tên dịch vụ kỹ thuật", required: true },
+      { key: "tenDvktGia", label: "Tên giá DVKT" },
+      { key: "donGia", label: "Đơn giá (VNĐ)", type: "number", mono: true },
+      { key: "qdDvkt", label: "Quyết định DVKT" },
+      { key: "qdPdGia", label: "Quyết định phê duyệt giá" },
+      { key: "quyTrinh", label: "Quy trình" },
+      { key: "ghiChu", label: "Ghi chú" },
+    ],
+  },
+};
+
 export function Tt12LibraryView({ onRefreshXmlAudit }: { onRefreshXmlAudit?: () => void }) {
   const [catalogs, setCatalogs] = useState<Record<string, Tt12UnitData>>(loadTt12Catalogs);
-  const unitList = useMemo(() => Object.values(catalogs), [catalogs]);
+  const [priorityUnit, setPriorityUnit] = useState<string>(loadTt12PriorityUnit);
+  const [unitOrderVersion, setUnitOrderVersion] = useState(0);
+  const unitList = useMemo(
+    () => getOrderedTt12Units(catalogs),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [catalogs, unitOrderVersion],
+  );
 
   const [selectedMaCskcb, setSelectedMaCskcb] = useState<string>(() => {
-    return unitList[0]?.unit.maCskcb || "26066";
+    const ordered = getOrderedTt12Units(loadTt12Catalogs());
+    const prio = loadTt12PriorityUnit();
+    if (ordered.some((u) => u.unit.maCskcb === prio)) return prio;
+    return ordered[0]?.unit.maCskcb || DEFAULT_TT12_PRIORITY_UNIT;
   });
 
   const currentUnitData = useMemo(() => {
@@ -96,12 +239,131 @@ export function Tt12LibraryView({ onRefreshXmlAudit }: { onRefreshXmlAudit?: () 
   const [newTuNgay, setNewTuNgay] = useState("");
   const [newDenNgay, setNewDenNgay] = useState("");
 
+  // Modal thêm/chỉnh sửa trực tiếp dòng cho cả 6 bảng TT12
+  const [editingRowState, setEditingRowState] = useState<{
+    tab: Tt12TableKey;
+    mode: "add" | "edit";
+    originalItem?: Tt12RowItem;
+    formValues: Record<string, string>;
+  } | null>(null);
+
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [notice, setNotice] = useState<{ text: string; type: "success" | "error" } | null>(null);
 
   const showNotice = (text: string, type: "success" | "error" = "success") => {
     setNotice({ text, type });
     setTimeout(() => setNotice(null), 4500);
+  };
+
+  const handleMoveUnit = (direction: "up" | "down") => {
+    const order = unitList.map((u) => u.unit.maCskcb);
+    const idx = order.indexOf(selectedMaCskcb);
+    if (idx === -1) return;
+    const targetIdx = direction === "up" ? idx - 1 : idx + 1;
+    if (targetIdx < 0 || targetIdx >= order.length) return;
+    const nextOrder = [...order];
+    [nextOrder[idx], nextOrder[targetIdx]] = [nextOrder[targetIdx], nextOrder[idx]];
+    saveTt12UnitOrder(nextOrder);
+    setUnitOrderVersion((v) => v + 1);
+    showNotice(
+      `Đã di chuyển CSKCB ${selectedMaCskcb} ${direction === "up" ? "lên vị trí số " + (targetIdx + 1) : "xuống vị trí số " + (targetIdx + 1)}.`,
+    );
+  };
+
+  const handleSetPriorityUnit = (maCskcb: string) => {
+    const clean = maCskcb.trim();
+    saveTt12PriorityUnit(clean);
+    setPriorityUnit(clean);
+    // Đưa đơn vị ưu tiên lên đầu danh sách sắp xếp
+    const order = unitList.map((u) => u.unit.maCskcb).filter((x) => x !== clean);
+    saveTt12UnitOrder([clean, ...order]);
+    setUnitOrderVersion((v) => v + 1);
+    showNotice(
+      `Đã đặt ${clean} (${catalogs[clean]?.unit.tenCskcb || clean}) làm đơn vị ưu tiên đối chiếu và đưa lên đầu danh sách.`,
+    );
+    onRefreshXmlAudit?.();
+  };
+
+  const handleOpenAddRow = (tab: Tt12TableKey) => {
+    const fields = TT12_TABLE_FIELDS[tab].fields;
+    const emptyValues: Record<string, string> = {};
+    fields.forEach((f) => {
+      emptyValues[f.key] = "";
+    });
+    setEditingRowState({
+      tab,
+      mode: "add",
+      formValues: emptyValues,
+    });
+  };
+
+  const handleOpenEditRow = (tab: Tt12TableKey, item: Tt12RowItem) => {
+    const fields = TT12_TABLE_FIELDS[tab].fields;
+    const values: Record<string, string> = {};
+    const recordObj = item as unknown as Record<string, unknown>;
+    fields.forEach((f) => {
+      const raw = recordObj[f.key];
+      values[f.key] = raw !== undefined && raw !== null ? String(raw) : "";
+    });
+    setEditingRowState({
+      tab,
+      mode: "edit",
+      originalItem: item,
+      formValues: values,
+    });
+  };
+
+  const handleSaveRowModal = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingRowState) return;
+    const { tab, mode, originalItem, formValues } = editingRowState;
+    const meta = TT12_TABLE_FIELDS[tab];
+
+    for (const f of meta.fields) {
+      if (f.required && !formValues[f.key]?.trim()) {
+        showNotice(`Vui lòng nhập đầy đủ trường bắt buộc: ${f.label}`, "error");
+        return;
+      }
+    }
+
+    const nextObj: Record<string, unknown> = originalItem
+      ? { ...(originalItem as unknown as Record<string, unknown>) }
+      : {};
+
+    for (const f of meta.fields) {
+      const valStr = (formValues[f.key] ?? "").trim();
+      if (f.type === "number") {
+        nextObj[f.key] = valStr === "" ? null : Number(valStr);
+      } else {
+        nextObj[f.key] = valStr;
+      }
+    }
+    nextObj.maCskcb = currentUnitData.unit.maCskcb;
+
+    const currentList = (currentUnitData[tab] || []) as Tt12RowItem[];
+    let updatedList: Tt12RowItem[];
+
+    if (mode === "edit" && originalItem) {
+      const idx = currentList.indexOf(originalItem);
+      if (idx !== -1) {
+        updatedList = [...currentList];
+        updatedList[idx] = nextObj as unknown as Tt12RowItem;
+      } else {
+        updatedList = [nextObj as unknown as Tt12RowItem, ...currentList];
+      }
+    } else {
+      updatedList = [nextObj as unknown as Tt12RowItem, ...currentList];
+    }
+
+    saveUnitTableData(currentUnitData.unit.maCskcb, tab, updatedList as never);
+    setCatalogs(loadTt12Catalogs());
+    setEditingRowState(null);
+    showNotice(
+      mode === "edit"
+        ? `Đã cập nhật thành công thông tin dòng trong ${meta.title}.`
+        : `Đã thêm mới 1 dòng vào ${meta.title}.`,
+    );
+    onRefreshXmlAudit?.();
   };
 
   const handleOpenAddUnit = () => {
@@ -171,9 +433,13 @@ export function Tt12LibraryView({ onRefreshXmlAudit }: { onRefreshXmlAudit?: () 
       return;
     }
     saveTt12Catalogs(DEFAULT_TT12_CATALOGS);
+    saveTt12PriorityUnit(DEFAULT_TT12_PRIORITY_UNIT);
+    saveTt12UnitOrder([DEFAULT_TT12_PRIORITY_UNIT, "26066"]);
     setCatalogs(DEFAULT_TT12_CATALOGS);
-    setSelectedMaCskcb("26066");
-    showNotice("Đã khôi phục danh mục Thông tư 12 về dữ liệu gốc.");
+    setPriorityUnit(DEFAULT_TT12_PRIORITY_UNIT);
+    setUnitOrderVersion((v) => v + 1);
+    setSelectedMaCskcb(DEFAULT_TT12_PRIORITY_UNIT);
+    showNotice("Đã khôi phục danh mục Thông tư 12 về dữ liệu gốc (ưu tiên 26193 - BVHN Lạc Việt).");
     onRefreshXmlAudit?.();
   };
 
@@ -569,12 +835,55 @@ export function Tt12LibraryView({ onRefreshXmlAudit }: { onRefreshXmlAudit?: () 
               }}
               className="rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3.5 py-2 text-xs font-black text-teal-800 dark:text-cyan-400 shadow-xs focus:ring-2 focus:ring-teal-500 cursor-pointer"
             >
-              {unitList.map((u) => (
+              {unitList.map((u, idx) => (
                 <option key={u.unit.maCskcb} value={u.unit.maCskcb}>
-                  {u.unit.maCskcb} — {u.unit.tenCskcb}
+                  #{idx + 1} · {u.unit.maCskcb} — {u.unit.tenCskcb}
+                  {u.unit.maCskcb === priorityUnit ? " ⭐ (Ưu tiên đối chiếu)" : ""}
                 </option>
               ))}
             </select>
+            {unitList.length > 1 && (
+              <div className="inline-flex items-center rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 overflow-hidden shadow-2xs">
+                <button
+                  type="button"
+                  onClick={() => handleMoveUnit("up")}
+                  disabled={unitList.findIndex((u) => u.unit.maCskcb === selectedMaCskcb) <= 0}
+                  className="px-2 py-1.5 text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer border-r border-slate-200 dark:border-slate-700"
+                  title="Đưa cơ sở KCB này lên trước trong danh sách"
+                >
+                  ⬆️
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleMoveUnit("down")}
+                  disabled={
+                    unitList.findIndex((u) => u.unit.maCskcb === selectedMaCskcb) >=
+                    unitList.length - 1
+                  }
+                  className="px-2 py-1.5 text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer"
+                  title="Đưa cơ sở KCB này xuống sau trong danh sách"
+                >
+                  ⬇️
+                </button>
+              </div>
+            )}
+            {selectedMaCskcb === priorityUnit ? (
+              <span
+                className="rounded-xl border border-amber-400 bg-amber-50 px-3 py-1.5 text-xs font-black text-amber-800 shadow-2xs"
+                title="Đơn vị ưu tiên đối chiếu mặc định khi rà soát XML (mặc định: 26193 - BVHN Lạc Việt)"
+              >
+                ⭐ Ưu tiên đối chiếu
+              </span>
+            ) : (
+              <button
+                type="button"
+                onClick={() => handleSetPriorityUnit(selectedMaCskcb)}
+                className="rounded-xl border border-amber-400 bg-amber-50/70 px-3 py-1.5 text-xs font-bold text-amber-800 hover:bg-amber-100 transition cursor-pointer"
+                title="Đặt cơ sở KCB này làm đơn vị ưu tiên đối chiếu & đưa lên đầu danh sách"
+              >
+                ☆ Đặt làm ưu tiên đối chiếu
+              </button>
+            )}
             <button
               type="button"
               onClick={handleOpenAddUnit}
@@ -800,13 +1109,21 @@ export function Tt12LibraryView({ onRefreshXmlAudit }: { onRefreshXmlAudit?: () 
               <span>🗑️ Xóa toàn bộ Bảng</span>
             </button>
 
-            {tableTab === "bang6" && (
+            {tableTab === "bang6" ? (
               <button
                 type="button"
                 onClick={() => setIsAddMachineModalOpen(true)}
                 className="rounded-xl bg-purple-700 hover:bg-purple-800 text-white px-3.5 py-1.5 text-xs font-bold shadow-xs transition flex items-center gap-1 cursor-pointer"
               >
                 <span>+ Thêm thiết bị / Mã máy</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => handleOpenAddRow(tableTab)}
+                className="rounded-xl bg-teal-700 hover:bg-teal-800 text-white px-3.5 py-1.5 text-xs font-bold shadow-xs transition flex items-center gap-1 cursor-pointer"
+              >
+                <span>+ Thêm dòng mới</span>
               </button>
             )}
           </div>
@@ -869,7 +1186,7 @@ export function Tt12LibraryView({ onRefreshXmlAudit }: { onRefreshXmlAudit?: () 
                   <th className="py-2.5 px-3 min-w-[140px]">HẾT HẠN HIỆU LỰC</th>
                   <th className="py-2.5 px-3 min-w-[120px]">SỐ LƯU HÀNH</th>
                   <th className="py-2.5 px-3 min-w-[140px]">CÔNG TY SX</th>
-                  <th className="py-2.5 px-3 w-16 text-center">XÓA</th>
+                  <th className="py-2.5 px-3 w-24 text-center">THAO TÁC</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800 bg-white dark:bg-slate-900 font-medium">
@@ -921,7 +1238,15 @@ export function Tt12LibraryView({ onRefreshXmlAudit }: { onRefreshXmlAudit?: () 
                         <td className="py-2 px-3 text-slate-500 text-[11px]">
                           {item.congTySx || item.nuocSx || "—"}
                         </td>
-                        <td className="py-2 px-3 text-center">
+                        <td className="py-2 px-3 text-center whitespace-nowrap">
+                          <button
+                            type="button"
+                            onClick={() => handleOpenEditRow("bang6", item)}
+                            className="text-teal-600 hover:text-teal-800 hover:bg-teal-50 p-1 rounded-lg transition cursor-pointer mr-1"
+                            title="Chỉnh sửa thông tin máy này"
+                          >
+                            ✏️
+                          </button>
                           <button
                             type="button"
                             onClick={() => handleDeleteSingleItem("bang6", item)}
@@ -960,7 +1285,7 @@ export function Tt12LibraryView({ onRefreshXmlAudit }: { onRefreshXmlAudit?: () 
                   <th className="py-2.5 px-3 min-w-[100px]">GIƯỜNG TK</th>
                   <th className="py-2.5 px-3 min-w-[120px]">TỪ NGÀY</th>
                   <th className="py-2.5 px-3 min-w-[120px]">ĐẾN NGÀY</th>
-                  <th className="py-2.5 px-3 w-16 text-center">XÓA</th>
+                  <th className="py-2.5 px-3 w-24 text-center">THAO TÁC</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800 bg-white dark:bg-slate-900 font-medium">
@@ -1004,7 +1329,15 @@ export function Tt12LibraryView({ onRefreshXmlAudit }: { onRefreshXmlAudit?: () 
                         <td className="py-2 px-3 text-slate-500 font-mono">
                           {item.denNgay || "—"}
                         </td>
-                        <td className="py-2 px-3 text-center">
+                        <td className="py-2 px-3 text-center whitespace-nowrap">
+                          <button
+                            type="button"
+                            onClick={() => handleOpenEditRow("bang1", item)}
+                            className="text-teal-600 hover:text-teal-800 hover:bg-teal-50 p-1 rounded-lg transition cursor-pointer mr-1"
+                            title="Chỉnh sửa khoa này"
+                          >
+                            ✏️
+                          </button>
                           <button
                             type="button"
                             onClick={() => handleDeleteSingleItem("bang1", item)}
@@ -1041,7 +1374,7 @@ export function Tt12LibraryView({ onRefreshXmlAudit }: { onRefreshXmlAudit?: () 
                   <th className="py-2.5 px-3 min-w-[100px]">MÃ KHOA</th>
                   <th className="py-2.5 px-3 min-w-[160px]">CHỨC DANH</th>
                   <th className="py-2.5 px-3 min-w-[200px]">PHẠM VI CHUYÊN MÔN</th>
-                  <th className="py-2.5 px-3 w-16 text-center">XÓA</th>
+                  <th className="py-2.5 px-3 w-24 text-center">THAO TÁC</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800 bg-white dark:bg-slate-900 font-medium">
@@ -1083,7 +1416,15 @@ export function Tt12LibraryView({ onRefreshXmlAudit }: { onRefreshXmlAudit?: () 
                         <td className="py-2 px-3 text-slate-500 text-[11px]">
                           {item.phamViCm || "—"}
                         </td>
-                        <td className="py-2 px-3 text-center">
+                        <td className="py-2 px-3 text-center whitespace-nowrap">
+                          <button
+                            type="button"
+                            onClick={() => handleOpenEditRow("bang2", item)}
+                            className="text-teal-600 hover:text-teal-800 hover:bg-teal-50 p-1 rounded-lg transition cursor-pointer mr-1"
+                            title="Chỉnh sửa nhân sự này"
+                          >
+                            ✏️
+                          </button>
                           <button
                             type="button"
                             onClick={() => handleDeleteSingleItem("bang2", item)}
@@ -1123,7 +1464,7 @@ export function Tt12LibraryView({ onRefreshXmlAudit }: { onRefreshXmlAudit?: () 
                   <th className="py-2.5 px-3 min-w-[100px]">ĐƯỜNG DÙNG</th>
                   <th className="py-2.5 px-3 min-w-[120px]">SỐ ĐĂNG KÝ</th>
                   <th className="py-2.5 px-3 min-w-[110px] text-right">ĐƠN GIÁ (VNĐ)</th>
-                  <th className="py-2.5 px-3 w-16 text-center">XÓA</th>
+                  <th className="py-2.5 px-3 w-24 text-center">THAO TÁC</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800 bg-white dark:bg-slate-900 font-medium">
@@ -1172,7 +1513,15 @@ export function Tt12LibraryView({ onRefreshXmlAudit }: { onRefreshXmlAudit?: () 
                         <td className="py-2 px-3 text-right font-mono font-bold text-emerald-700">
                           {item.donGia != null ? item.donGia.toLocaleString("vi-VN") : "—"}
                         </td>
-                        <td className="py-2 px-3 text-center">
+                        <td className="py-2 px-3 text-center whitespace-nowrap">
+                          <button
+                            type="button"
+                            onClick={() => handleOpenEditRow("bang3", item)}
+                            className="text-teal-600 hover:text-teal-800 hover:bg-teal-50 p-1 rounded-lg transition cursor-pointer mr-1"
+                            title="Chỉnh sửa thuốc này"
+                          >
+                            ✏️
+                          </button>
                           <button
                             type="button"
                             onClick={() => handleDeleteSingleItem("bang3", item)}
@@ -1211,7 +1560,7 @@ export function Tt12LibraryView({ onRefreshXmlAudit }: { onRefreshXmlAudit?: () 
                   <th className="py-2.5 px-3 min-w-[140px]">HÃNG / NƯỚC SX</th>
                   <th className="py-2.5 px-3 min-w-[80px] text-center">ĐVT</th>
                   <th className="py-2.5 px-3 min-w-[110px] text-right">ĐƠN GIÁ (VNĐ)</th>
-                  <th className="py-2.5 px-3 w-16 text-center">XÓA</th>
+                  <th className="py-2.5 px-3 w-24 text-center">THAO TÁC</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800 bg-white dark:bg-slate-900 font-medium">
@@ -1265,7 +1614,15 @@ export function Tt12LibraryView({ onRefreshXmlAudit }: { onRefreshXmlAudit?: () 
                         <td className="py-2 px-3 text-right font-mono font-bold text-sky-700">
                           {item.donGia != null ? item.donGia.toLocaleString("vi-VN") : "—"}
                         </td>
-                        <td className="py-2 px-3 text-center">
+                        <td className="py-2 px-3 text-center whitespace-nowrap">
+                          <button
+                            type="button"
+                            onClick={() => handleOpenEditRow("bang4", item)}
+                            className="text-teal-600 hover:text-teal-800 hover:bg-teal-50 p-1 rounded-lg transition cursor-pointer mr-1"
+                            title="Chỉnh sửa vật tư này"
+                          >
+                            ✏️
+                          </button>
                           <button
                             type="button"
                             onClick={() => handleDeleteSingleItem("bang4", item)}
@@ -1302,7 +1659,7 @@ export function Tt12LibraryView({ onRefreshXmlAudit }: { onRefreshXmlAudit?: () 
                   <th className="py-2.5 px-3 min-w-[200px]">TÊN GIÁ DVKT</th>
                   <th className="py-2.5 px-3 min-w-[110px] text-right">ĐƠN GIÁ (VNĐ)</th>
                   <th className="py-2.5 px-3 min-w-[180px]">QUYẾT ĐỊNH / GHI CHÚ</th>
-                  <th className="py-2.5 px-3 w-16 text-center">XÓA</th>
+                  <th className="py-2.5 px-3 w-24 text-center">THAO TÁC</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800 bg-white dark:bg-slate-900 font-medium">
@@ -1348,7 +1705,15 @@ export function Tt12LibraryView({ onRefreshXmlAudit }: { onRefreshXmlAudit?: () 
                         <td className="py-2 px-3 text-slate-500 text-[11px]">
                           {item.qdDvkt || item.ghiChu || item.quyTrinh || "—"}
                         </td>
-                        <td className="py-2 px-3 text-center">
+                        <td className="py-2 px-3 text-center whitespace-nowrap">
+                          <button
+                            type="button"
+                            onClick={() => handleOpenEditRow("bang5", item)}
+                            className="text-teal-600 hover:text-teal-800 hover:bg-teal-50 p-1 rounded-lg transition cursor-pointer mr-1"
+                            title="Chỉnh sửa dịch vụ này"
+                          >
+                            ✏️
+                          </button>
                           <button
                             type="button"
                             onClick={() => handleDeleteSingleItem("bang5", item)}
@@ -1730,6 +2095,100 @@ export function Tt12LibraryView({ onRefreshXmlAudit }: { onRefreshXmlAudit?: () 
                   className="px-5 py-2 rounded-xl bg-purple-700 hover:bg-purple-800 text-white font-bold shadow-xs cursor-pointer"
                 >
                   Lưu thiết bị
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL CHỈNH SỬA / THÊM MỚI TRỰC TIẾP DÒNG (6 BẢNG TT12) */}
+      {editingRowState && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4 animate-in fade-in">
+          <div className="relative w-full max-w-2xl max-h-[90vh] flex flex-col rounded-3xl bg-white dark:bg-slate-900 shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden">
+            <div className="flex items-start justify-between border-b px-6 py-4 border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40">
+              <div>
+                <h3 className="text-base font-black text-slate-900 dark:text-white">
+                  {editingRowState.mode === "edit" ? "✏️ Chỉnh sửa thông tin" : "+ Thêm dòng mới"} —{" "}
+                  {TT12_TABLE_FIELDS[editingRowState.tab].title}
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Đơn vị: <b>{currentUnitData.unit.maCskcb}</b> — {currentUnitData.unit.tenCskcb}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditingRowState(null)}
+                className="text-slate-400 hover:text-slate-600 font-bold cursor-pointer p-1"
+              >
+                ✕
+              </button>
+            </div>
+
+            <form
+              onSubmit={handleSaveRowModal}
+              className="p-6 space-y-4 text-xs font-semibold overflow-y-auto flex-1"
+            >
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                {TT12_TABLE_FIELDS[editingRowState.tab].fields.map((field) => (
+                  <div
+                    key={field.key}
+                    className={
+                      field.key === "tenTb" ||
+                      field.key === "tenKhoa" ||
+                      field.key === "tenThuoc" ||
+                      field.key === "tenVatTu" ||
+                      field.key === "tenDichVu" ||
+                      field.key === "phamViCm" ||
+                      field.key === "ghiChu"
+                        ? "sm:col-span-2"
+                        : ""
+                    }
+                  >
+                    <label className="block text-slate-700 dark:text-slate-300 mb-1">
+                      {field.label}
+                      {field.required && <span className="text-rose-600 ml-0.5">*</span>}
+                    </label>
+                    <input
+                      type={field.type === "number" ? "number" : "text"}
+                      step={field.type === "number" ? "any" : undefined}
+                      required={field.required}
+                      value={editingRowState.formValues[field.key] ?? ""}
+                      onChange={(e) =>
+                        setEditingRowState((prev) =>
+                          prev
+                            ? {
+                                ...prev,
+                                formValues: {
+                                  ...prev.formValues,
+                                  [field.key]: e.target.value,
+                                },
+                              }
+                            : null,
+                        )
+                      }
+                      placeholder={field.placeholder}
+                      className={`w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 p-2.5 text-slate-900 dark:text-slate-100 focus:ring-2 focus:ring-teal-500 focus:outline-none ${
+                        field.mono ? "font-mono font-bold" : ""
+                      }`}
+                    />
+                  </div>
+                ))}
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100 dark:border-slate-800">
+                <button
+                  type="button"
+                  onClick={() => setEditingRowState(null)}
+                  className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 font-bold cursor-pointer hover:bg-slate-50"
+                >
+                  Hủy
+                </button>
+                <button
+                  type="submit"
+                  className="px-5 py-2 rounded-xl bg-teal-700 hover:bg-teal-800 text-white font-bold shadow-xs cursor-pointer"
+                >
+                  {editingRowState.mode === "edit" ? "💾 Lưu thay đổi" : "✓ Thêm vào bảng"}
                 </button>
               </div>
             </form>

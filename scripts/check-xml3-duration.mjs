@@ -55,7 +55,13 @@ import {
 } from "../src/lib/backup.ts";
 import { addMinutesToXmlDateTime } from "../src/lib/correction-plan.ts";
 import { checkPatientDiseasesTt01 } from "../src/lib/tt01-appendix2-diseases.ts";
-import { auditXml3MaMayWithTt12, splitMaMayToMachines } from "../src/lib/tt12-library.ts";
+import {
+  auditXml3MaMayWithTt12,
+  splitMaMayToMachines,
+  getOrderedTt12Units,
+  resolveUnitCatalogForAudit,
+  DEFAULT_TT12_PRIORITY_UNIT,
+} from "../src/lib/tt12-library.ts";
 
 // 1. Kiểm tra tính phút và thứ tự thời gian
 assert.equal(addMinutesToXmlDateTime("202611041207", 10), "202611041217");
@@ -2767,6 +2773,37 @@ assert.equal(
   2,
 );
 
+// 33. Kiểm tra sắp xếp thứ tự CSKCB & đơn vị ưu tiên đối chiếu mặc định 26193
+assert.equal(DEFAULT_TT12_PRIORITY_UNIT, "26193");
+const mockTt12Units = {
+  26066: {
+    unit: { maCskcb: "26066", tenCskcb: "BVĐK Lạc Việt Phúc Yên", capKcb: "co_ban" },
+    bang1: [],
+    bang2: [],
+    bang3: [],
+    bang4: [],
+    bang5: [],
+    bang6: [],
+  },
+  26193: {
+    unit: { maCskcb: "26193", tenCskcb: "Bệnh viện Hữu nghị Lạc Việt", capKcb: "co_ban" },
+    bang1: [],
+    bang2: [],
+    bang3: [],
+    bang4: [],
+    bang5: [],
+    bang6: [],
+  },
+};
+const orderedUnits = getOrderedTt12Units(mockTt12Units);
+assert.equal(orderedUnits[0].unit.maCskcb, "26193");
+const resolvedMissingCode = resolveUnitCatalogForAudit("", mockTt12Units);
+assert.equal(resolvedMissingCode?.unit.maCskcb, "26193");
+const resolvedSpecificCode = resolveUnitCatalogForAudit("26066", mockTt12Units);
+assert.equal(resolvedSpecificCode?.unit.maCskcb, "26066");
+const resolvedEmptyCatalog = resolveUnitCatalogForAudit("", {});
+assert.equal(resolvedEmptyCatalog, undefined);
+
 console.log(
-  "All tests passed: XML1 CCCD validation, Z00.0 & Z30.1 validation, XML3 duplicate machine time validation, XML7 NGOAITRU_TUNGAY < NGAY_RA validation (+1 day suggestion), duplicate machine excel export, KT251 bed sharing & multi-day & minute duplicate validation & workbook export, warning colors & column filter/sort helpers, TT01 Appendix 2 & QĐ 3276 MA_DOITUONG_KCB validation, XML14 MA_DOITUONG_KCB cross-validation (QĐ 3176), TT12 Bảng 6 machine catalog audit, TT12 Bảng 1 multi-department ';' validation, interval overlap detection, Vietnamese tone search, ICD-9-CM Volume 3 (onlyPtttIcd9 group 8 & 18 audit), and minSamePatientBedOverlapMinutes threshold OK",
+  "All tests passed: XML1 CCCD validation, Z00.0 & Z30.1 validation, XML3 duplicate machine time validation, XML7 NGOAITRU_TUNGAY < NGAY_RA validation (+1 day suggestion), duplicate machine excel export, KT251 bed sharing & multi-day & minute duplicate validation & workbook export, warning colors & column filter/sort helpers, TT01 Appendix 2 & QĐ 3276 MA_DOITUONG_KCB validation, XML14 MA_DOITUONG_KCB cross-validation (QĐ 3176), TT12 Bảng 6 machine catalog audit, TT12 Bảng 1 multi-department ';' validation, TT12 unit ordering & priority 26193, interval overlap detection, Vietnamese tone search, ICD-9-CM Volume 3 (onlyPtttIcd9 group 8 & 18 audit), and minSamePatientBedOverlapMinutes threshold OK",
 );

@@ -8,8 +8,8 @@ import { addMinutesToXmlDateTime } from "./correction-plan.ts";
 import { checkPatientDiseasesTt01 } from "./tt01-appendix2-diseases.ts";
 import {
   auditXml3MaMayWithTt12,
-  getUnitCatalog,
   loadTt12Catalogs,
+  resolveUnitCatalogForAudit,
   isExcludedDept,
   loadExcludedDepts,
   splitMaMayToMachines,
@@ -1365,7 +1365,7 @@ export function readXml1Warnings(
     }
 
     // 3. Kiểm tra mã khoa theo Bảng 1 Thông tư 12 (nếu cơ sở đã nạp Bảng 1)
-    const unitData = maCskcb ? tt12Catalogs?.[maCskcb] || getUnitCatalog(maCskcb) : undefined;
+    const unitData = resolveUnitCatalogForAudit(maCskcb, tt12Catalogs);
     const maKhoa = directTextOf(node, "MA_KHOA") || textOfGeneral(node, "MA_KHOA");
     if (unitData && unitData.bang1 && unitData.bang1.length > 0 && maKhoa) {
       // Trường hợp người bệnh điều trị ở nhiều khoa thì ghi lần lượt mã khoa phân cách bằng dấu ';' (theo Quyết định số 3176/QĐ-BYT & QĐ 5937/QĐ-BYT)
@@ -1966,7 +1966,7 @@ function readXml3Records(
 
     const patient = patients.get(fields.MA_LK);
     const maCskcb = patient?.MA_CSKCB || "";
-    const unitData = maCskcb ? loadedTt12[maCskcb] || getUnitCatalog(maCskcb) : undefined;
+    const unitData = resolveUnitCatalogForAudit(maCskcb, loadedTt12);
 
     const record = evaluateRecord(
       fields,
@@ -4004,9 +4004,7 @@ export async function parseXml3FromExcel(
 
     const patient = patients.get(maLk);
     const unitMaCskcb = patient?.MA_CSKCB || maCskcb || "";
-    const unitData = unitMaCskcb
-      ? loadedTt12[unitMaCskcb] || getUnitCatalog(unitMaCskcb)
-      : undefined;
+    const unitData = resolveUnitCatalogForAudit(unitMaCskcb, loadedTt12);
 
     const record = evaluateRecord(
       fields as Record<Xml3Field, string> & {

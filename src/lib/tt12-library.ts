@@ -135,8 +135,118 @@ export interface Tt12UnitData {
 }
 
 export const TT12_CATALOGS_STORAGE_KEY = "nsn-xmlcheck-tt12-catalogs";
+export const TT12_UNIT_ORDER_STORAGE_KEY = "nsn-xmlcheck-tt12-unit-order";
+export const TT12_PRIORITY_UNIT_STORAGE_KEY = "nsn-xmlcheck-tt12-priority-unit";
+export const DEFAULT_TT12_PRIORITY_UNIT = "26193";
 export const EXCLUDED_DEPTS_STORAGE_KEY = "nsn-xmlcheck-excluded-depts";
 export const DEFAULT_EXCLUDED_DEPTS: readonly string[] = ["K01"];
+
+/**
+ * Tải mã CSKCB ưu tiên đối chiếu (mặc định là 26193 - Bệnh viện Hữu nghị Lạc Việt)
+ */
+export function loadTt12PriorityUnit(): string {
+  try {
+    const raw = localStorage.getItem(TT12_PRIORITY_UNIT_STORAGE_KEY);
+    if (raw && raw.trim()) return raw.trim();
+    return DEFAULT_TT12_PRIORITY_UNIT;
+  } catch {
+    return DEFAULT_TT12_PRIORITY_UNIT;
+  }
+}
+
+/**
+ * Lưu mã CSKCB ưu tiên đối chiếu
+ */
+export function saveTt12PriorityUnit(maCskcb: string): void {
+  try {
+    const clean = maCskcb.trim() || DEFAULT_TT12_PRIORITY_UNIT;
+    localStorage.setItem(TT12_PRIORITY_UNIT_STORAGE_KEY, clean);
+  } catch (err) {
+    console.error("Lỗi khi lưu CSKCB ưu tiên đối chiếu:", err);
+  }
+}
+
+/**
+ * Tải danh sách thứ tự mã CSKCB đã sắp xếp
+ */
+export function loadTt12UnitOrder(): string[] {
+  try {
+    const raw = localStorage.getItem(TT12_UNIT_ORDER_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed)) {
+      return parsed.map((x) => String(x).trim()).filter(Boolean);
+    }
+    return [];
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Lưu thứ tự mã CSKCB vào localStorage
+ */
+export function saveTt12UnitOrder(order: string[]): void {
+  try {
+    const cleaned = Array.from(new Set(order.map((x) => x.trim()).filter(Boolean)));
+    localStorage.setItem(TT12_UNIT_ORDER_STORAGE_KEY, JSON.stringify(cleaned));
+  } catch (err) {
+    console.error("Lỗi khi lưu thứ tự CSKCB:", err);
+  }
+}
+
+/**
+ * Trả về danh sách các đơn vị CSKCB đã sắp xếp theo thứ tự người dùng (mặc định ưu tiên 26193 lên đầu)
+ */
+export function getOrderedTt12Units(catalogs?: Record<string, Tt12UnitData>): Tt12UnitData[] {
+  const source = catalogs || loadTt12Catalogs();
+  const keys = Object.keys(source);
+  if (keys.length === 0) return [];
+
+  const savedOrder = loadTt12UnitOrder();
+  const priorityCode = loadTt12PriorityUnit();
+  const resultKeys: string[] = [];
+
+  if (savedOrder.length > 0) {
+    for (const k of savedOrder) {
+      if (source[k] && !resultKeys.includes(k)) {
+        resultKeys.push(k);
+      }
+    }
+  } else if (source[priorityCode]) {
+    resultKeys.push(priorityCode);
+  }
+
+  for (const k of keys) {
+    if (!resultKeys.includes(k)) {
+      resultKeys.push(k);
+    }
+  }
+
+  return resultKeys.map((k) => source[k]);
+}
+
+/**
+ * Xác định danh mục CSKCB dùng để đối chiếu cho một mã CSKCB trong XML:
+ * Nếu không có mã hoặc mã chưa có trong danh mục thì dùng đơn vị ưu tiên đối chiếu (mặc định 26193).
+ */
+export function resolveUnitCatalogForAudit(
+  maCskcb?: string,
+  catalogs?: Record<string, Tt12UnitData>,
+  priorityMaCskcb?: string,
+): Tt12UnitData | undefined {
+  const source = catalogs || loadTt12Catalogs();
+  const clean = (maCskcb || "").trim();
+  if (clean && source[clean]) {
+    return source[clean];
+  }
+  const priority = (priorityMaCskcb || loadTt12PriorityUnit()).trim();
+  if (priority && source[priority]) {
+    return source[priority];
+  }
+  const ordered = getOrderedTt12Units(source);
+  return ordered[0];
+}
 
 /**
  * Tải danh sách mã khoa loại trừ kiểm tra Bảng 1 Thông tư 12

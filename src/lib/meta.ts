@@ -2,12 +2,20 @@ export const APP_META = {
   name: "NsN_XMLcheck",
   title: "NsN_XMLcheck",
   description: "Tổng hợp công cụ xử lý XML_Namns",
-  version: "2.27.0",
-  date: "2026-12-03",
+  version: "2.28.0",
+  date: "2026-12-09",
   author: "Nguyễn Sơn Nam (Nsnnam)",
   github: "https://github.com/Nsnnam/xml3-duration-checker",
   timezone: "Asia/Ho_Chi_Minh",
   changelog: [
+    {
+      version: "2.28.0",
+      date: "2026-12-09",
+      changes: [
+        "Trong Danh mục 6 Bảng Thông tư 12: Cho phép sắp xếp thứ tự các Cơ sở KCB (nút lên/xuống) và thiết lập đơn vị ưu tiên đối chiếu (mặc định là 26193 - Bệnh viện Hữu nghị Lạc Việt). Khi file XML không có MA_CSKCB hoặc chưa khai báo đơn vị tương ứng, hệ thống tự động đối chiếu theo đơn vị ưu tiên này.",
+        "Cho phép chỉnh sửa trực tiếp và thêm mới từng dòng thông tin ngay trên giao diện của cả 6 Bảng (Bảng 1: Khoa phòng, Bảng 2: Nhân lực/CCHN, Bảng 3: Thuốc, Bảng 4: Vật tư, Bảng 5: DVKT, Bảng 6: Trang thiết bị/Mã máy).",
+      ],
+    },
     {
       version: "2.27.0",
       date: "2026-12-03",
