@@ -1407,7 +1407,7 @@ export function readXml1Warnings(
 
 /**
  * Rà soát và đối chiếu mã phẫu thuật, thủ thuật quốc tế (ICD-9-CM) giữa XML1 và XML3
- * Căn cứ Phụ lục 3 (QĐ số 5937/QĐ-BYT / Thông tư 21/2020/TT-BYT) và quy ước cột MA_PTTT_QT
+ * Căn cứ Quyết định số 1184/QĐ-BYT ngày 25/04/2026 (thay thế QĐ 4466/QĐ-BYT) và quy ước cột MA_PTTT_QT
  */
 export function auditXml1Icd9Warnings(
   patients: ReadonlyMap<string, PatientInfo> | PatientInfo[],
@@ -3489,7 +3489,7 @@ export function evaluateRecord(
     details.unshift(formatZ301WarningMessage("XML3", stt));
   }
 
-  // Rà soát danh mục kỹ thuật ánh xạ ICD-9-CM (Phụ lục 3 TT 21/2020/TT-BYT)
+  // Rà soát danh mục kỹ thuật ánh xạ ICD-9-CM (Quyết định 1184/QĐ-BYT ngày 25/04/2026)
   // Quy ước cột MA_PTTT_QT theo QĐ 4440/QĐ-BYT & QĐ 130: Chỉ ghi trong trường hợp người bệnh có thực hiện phẫu thuật, thủ thuật.
   // Khi tùy chọn onlyPtttIcd9 được bật (mặc định), chỉ rà soát đối với nhóm 8 (Phẫu thuật) và nhóm 18 (Thủ thuật).
   const rawPtttQt = (
@@ -3643,7 +3643,7 @@ function toXml3Warning(record: Xml3Record, index: number): ValidationWarning {
     patient: record.patient,
     suggestedCode: record.suggestedIcd9,
     suggestedReason: record.hasIcd9Warning
-      ? `Điền mã ICD-9-CM [${record.suggestedIcd9}] theo Phụ lục 3 TT 21/2020/TT-BYT`
+      ? `Điền mã ICD-9-CM [${record.suggestedIcd9}] theo Quyết định 1184/QĐ-BYT`
       : undefined,
   };
 }

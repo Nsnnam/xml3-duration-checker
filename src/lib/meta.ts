@@ -2,12 +2,21 @@ export const APP_META = {
   name: "NsN_XMLcheck",
   title: "NsN_XMLcheck",
   description: "Tổng hợp công cụ xử lý XML_Namns",
-  version: "2.28.0",
+  version: "2.29.0",
   date: "2026-12-09",
   author: "Nguyễn Sơn Nam (Nsnnam)",
   github: "https://github.com/Nsnnam/xml3-duration-checker",
   timezone: "Asia/Ho_Chi_Minh",
   changelog: [
+    {
+      version: "2.29.0",
+      date: "2026-12-09",
+      changes: [
+        "Cập nhật toàn bộ Danh mục ánh xạ dịch vụ kỹ thuật tương đương ICD-9-CM (cột MA_PTTT_QT) theo Quyết định số 1184/QĐ-BYT ngày 25/04/2026 của Bộ Y tế (thay thế Quyết định 4466/QĐ-BYT).",
+        "Nâng tổng số DVKT ánh xạ từ 8,033 lên 8,067 mã: cập nhật 4,112 mã ICD-9-CM thay đổi, bổ sung 211 mã DVKT mới và loại bỏ 177 mã không còn sử dụng.",
+        "Nâng cấp khóa lưu trữ danh mục (nsn-xmlcheck-icd9-services-qd1184) để tự động áp dụng danh mục mới QĐ 1184/QĐ-BYT ngay khi người dùng mở ứng dụng.",
+      ],
+    },
     {
       version: "2.28.0",
       date: "2026-12-09",

@@ -87,7 +87,7 @@ export function Icd9LibraryView({ onRefreshXmlAudit }: { onRefreshXmlAudit?: () 
   const handleResetDefault = () => {
     if (
       !confirm(
-        "Bạn có chắc muốn khôi phục danh mục ánh xạ về nguyên bản 8,033 DVKT theo Phụ lục 3 Thông tư 21/2020/TT-BYT?",
+        "Bạn có chắc muốn khôi phục danh mục ánh xạ về nguyên bản 8,067 DVKT theo Quyết định số 1184/QĐ-BYT (ngày 25/04/2026)?",
       )
     ) {
       return;
@@ -95,7 +95,7 @@ export function Icd9LibraryView({ onRefreshXmlAudit }: { onRefreshXmlAudit?: () 
     const reset = resetIcd9Services();
     setMappings(reset);
     setPage(1);
-    setNotice("✅ Đã khôi phục danh mục nguyên bản 8,033 DVKT!");
+    setNotice("✅ Đã khôi phục danh mục nguyên bản 8,067 DVKT theo QĐ 1184/QĐ-BYT!");
     onRefreshXmlAudit?.();
   };
 
@@ -178,7 +178,7 @@ export function Icd9LibraryView({ onRefreshXmlAudit }: { onRefreshXmlAudit?: () 
             {mappings.length.toLocaleString("vi-VN")}
           </div>
           <div className="mt-1 text-xs text-slate-600">
-            Căn cứ Phụ lục 3 Thông tư 21/2020/TT-BYT của Bộ Y tế
+            Căn cứ Quyết định số 1184/QĐ-BYT ngày 25/04/2026 (thay thế QĐ 4466/QĐ-BYT)
           </div>
         </div>
 
@@ -200,7 +200,7 @@ export function Icd9LibraryView({ onRefreshXmlAudit }: { onRefreshXmlAudit?: () 
               Thao tác danh mục
             </div>
             <div className="mt-1 text-xs text-slate-500">
-              Xuất báo cáo Excel hoặc khôi phục 8,033 mã gốc
+              Xuất báo cáo Excel hoặc khôi phục 8,067 mã gốc
             </div>
           </div>
           <div className="mt-3 flex flex-wrap gap-2">

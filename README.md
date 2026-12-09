@@ -32,7 +32,7 @@
 | Trùng khoảng TG| Rà soát **trùng khoảng thời gian (Interval Overlap)** giữa các dịch vụ của cùng người bệnh (`[NGAY_TH_YL, NGAY_KQ]`), hiển thị nổi bật trên chip bộ lọc và nội dung cảnh báo |
 | Ngày giường > 1| Cảnh báo trùng ngày giường cùng người bệnh với **ngưỡng giao thoa tùy chọn (mặc định 60 phút)**; nếu thời gian giao thoa nhỏ hơn ngưỡng cấu hình sẽ tự động bỏ qua không cảnh báo |
 | Giường KT251| Cảnh báo KT251: phát hiện giường nằm ghép (> 4 giờ), giường gối đầu liên tiếp (≥ 2 ngày), trùng mốc phút chuyển tiếp (12:00 ➔ 12:00), kê giường vượt giờ ra viện (`NGAY_KQ > NGAY_RA`), thiếu `MA_GIUONG`; áp dụng nguyên tắc giám định thực tế: giữ lại 01 giường cao nhất / vào trước (0 đ XT), chỉ xuất toán các giường thứ 2 trở đi; phân loại vượt giờ ra viện là cảnh báo thủ tục |
-| ICD-9-CM (TT21)| Rà soát & gợi ý mã `MA_PTTT_QT` (ICD-9-CM Volume 3) cho XML3 và tổng hợp vào XML1; hỗ trợ tùy chọn **chỉ rà soát nhóm Phẫu thuật (8) & Thủ thuật (18)** (mặc định bật) |
+| ICD-9-CM (QĐ1184)| Rà soát & gợi ý mã `MA_PTTT_QT` (ICD-9-CM Volume 3) cho XML3 và tổng hợp vào XML1 theo **Quyết định 1184/QĐ-BYT (25/04/2026)** (8,067 DVKT, thay thế QĐ 4466/QĐ-BYT); hỗ trợ tùy chọn **chỉ rà soát nhóm Phẫu thuật (8) & Thủ thuật (18)** (mặc định bật) |
 | Đối tượng KCB | Rà soát `MA_DOITUONG_KCB` (`1.15` / `1.16` theo Phụ lục II TT01/2025, `1.7` khi `NGAY_SINH` trùng ngày `NGAY_VAO`), tự động đồng bộ chéo với **XML14** (Giấy hẹn khám theo QĐ 3176) |
 | Báo cáo KT251| Nút **📊 Báo cáo & Infographics**: tùy chỉnh tên đơn vị (mặc định: **Bệnh viện hữu nghị Lạc Việt**), xuất Infographic HTML tương tác đa chiều (lọc theo loại lỗi, khoa phòng, rủi ro, xuất Excel đối chiếu trực tiếp từ Infographic), xuất Báo cáo chuyên đề Markdown (.md), tải Slide PowerPoint (.pptx) và xuất bảng đối chiếu Excel |
 | Đa chọn Shift/Ctrl| Giữ phím `Shift` để chọn hàng loạt dải dòng (range selection) hoặc phím `Ctrl` để thêm/bớt chọn linh hoạt trên bảng dữ liệu XML3 và bảng cảnh báo |
@@ -91,7 +91,7 @@ Artifact được tạo tại `releases/web/` và `releases/single-page/xml3-dur
 
 ## Phiên bản
 
-Phiên bản hiện tại: **2.28.0** · ngày **2026-12-09** · múi giờ **Asia/Ho_Chi_Minh (GMT+7)**. Xem [CHANGELOG.md](CHANGELOG.md) để biết lịch sử thay đổi.
+Phiên bản hiện tại: **2.29.0** · ngày **2026-12-09** · múi giờ **Asia/Ho_Chi_Minh (GMT+7)**. Xem [CHANGELOG.md](CHANGELOG.md) để biết lịch sử thay đổi.
 
 ## Tác giả và hỗ trợ
 

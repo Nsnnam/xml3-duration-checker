@@ -2428,10 +2428,16 @@ assert.equal(matchesTextFilter(null, "trống"), true);
 assert.equal(matchesTextFilter("—", "rỗng"), true);
 assert.equal(matchesTextFilter("Có dữ liệu", "trống"), false);
 
-// 30. Kiểm tra cảnh báo ICD-9-CM Volume 3 cho XML3 và XML1 (Thông tư 21/2020/TT-BYT & QĐ 130 / QĐ 3176)
+// 30. Kiểm tra cảnh báo ICD-9-CM Volume 3 cho XML3 và XML1 (Quyết định 1184/QĐ-BYT ngày 25/04/2026 & QĐ 130 / QĐ 3176)
 const mapTest = findIcd9Mapping("01.0115.0297");
 assert.ok(mapTest);
 assert.equal(mapTest.maIcd9, "88.73");
+const mapUpdatedQd1184 = findIcd9Mapping("03.0701.0245");
+assert.ok(mapUpdatedQd1184);
+assert.equal(mapUpdatedQd1184.maIcd9, "00.29");
+const mapAddedQd1184 = findIcd9Mapping("06.0040.1799");
+assert.ok(mapAddedQd1184);
+assert.equal(mapAddedQd1184.maIcd9, "00.69");
 
 // 30.1 Kiểm tra helper isPtttGroup: Chỉ nhóm 8 (08) và 18 được tính là phẫu thuật, thủ thuật
 assert.equal(isPtttGroup("8"), true);

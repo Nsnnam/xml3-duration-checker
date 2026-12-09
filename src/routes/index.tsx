@@ -2462,7 +2462,7 @@ function CheckerView({
         oldValue: r.MA_PTTT_QT || "",
         newValue: r.suggestedIcd9!,
         lyDo:
-          r.icd9WarningMessage || "Gán mã PTTT QT (ICD-9-CM Volume 3) theo Thông tư 21/2020/TT-BYT",
+          r.icd9WarningMessage || "Gán mã PTTT QT (ICD-9-CM Volume 3) theo Quyết định 1184/QĐ-BYT",
         createdAt: new Date().toISOString(),
       });
     }
@@ -3720,7 +3720,7 @@ function CheckerView({
                           type="button"
                           onClick={handleBatchFixIcd9Xml3}
                           className="rounded-xl border border-emerald-400 bg-emerald-50 px-3 py-1.5 text-[11px] font-bold text-emerald-950 hover:bg-emerald-100 shadow-xs flex items-center gap-1 cursor-pointer"
-                          title="Gán mã ICD-9-CM Volume 3 theo Thông tư 21 cho các dịch vụ kỹ thuật đã chọn có gợi ý"
+                          title="Gán mã ICD-9-CM Volume 3 theo QĐ 1184/QĐ-BYT cho các dịch vụ kỹ thuật đã chọn có gợi ý"
                         >
                           <span>🩺</span> Gán mã ICD-9-CM
                         </button>
@@ -3771,11 +3771,11 @@ function CheckerView({
                               <span className="text-emerald-700 underline font-black">
                                 {xml3Icd9List.length}
                               </span>{" "}
-                              dịch vụ kỹ thuật thuộc danh mục ánh xạ ICD-9-CM (Thông tư 21) chưa có
-                              MA_PTTT_QT
+                              dịch vụ kỹ thuật thuộc danh mục ánh xạ ICD-9-CM (QĐ 1184/QĐ-BYT) chưa
+                              có MA_PTTT_QT
                             </div>
                             <div className="text-[11px] text-emerald-700">
-                              Căn cứ Phụ lục 3 Thông tư 21/2020/TT-BYT & QĐ 130: Tự động gán mã
+                              Căn cứ Quyết định 1184/QĐ-BYT (25/04/2026) & QĐ 130: Tự động gán mã
                               ICD-9-CM Volume 3 tương ứng vào Kế hoạch sửa
                             </div>
                           </div>
@@ -4804,7 +4804,7 @@ function WarningRow({
                           newValue: record.suggestedIcd9!,
                           lyDo:
                             record.icd9WarningMessage ||
-                            "Gán mã PTTT QT (ICD-9-CM Volume 3) theo Thông tư 21/2020/TT-BYT",
+                            "Gán mã PTTT QT (ICD-9-CM Volume 3) theo Quyết định 1184/QĐ-BYT",
                           createdAt: new Date().toISOString(),
                         },
                       ],
@@ -6929,7 +6929,7 @@ function LibraryView({
             }`}
           >
             <span>🩺</span>
-            <span>Ánh xạ ICD-9-CM (8,033 DVKT)</span>
+            <span>Ánh xạ ICD-9-CM (8,067 DVKT)</span>
             <span
               className={`rounded-full px-1.5 py-0.2 text-[10px] font-black ${
                 subTab === "icd9" ? "bg-white/20 text-white" : "bg-emerald-100 text-emerald-800"
@@ -8477,7 +8477,7 @@ function GuideView() {
                 [
                   "MA_PTTT_QT (ICD-9)",
                   "XML1 & XML3",
-                  "Rà soát và gợi ý mã ICD-9-CM Volume 3 (TT 21/2020/TT-BYT). Mặc định chỉ áp dụng cho nhóm Phẫu thuật (8) & Thủ thuật (18).",
+                  "Rà soát và gợi ý mã ICD-9-CM Volume 3 (Quyết định 1184/QĐ-BYT ngày 25/04/2026). Mặc định chỉ áp dụng cho nhóm Phẫu thuật (8) & Thủ thuật (18).",
                 ],
                 [
                   "MA_DOITUONG_KCB",
