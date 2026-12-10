@@ -2,12 +2,21 @@ export const APP_META = {
   name: "NsN_XMLcheck",
   title: "NsN_XMLcheck",
   description: "Tổng hợp công cụ xử lý XML_Namns",
-  version: "2.29.0",
-  date: "2026-12-09",
+  version: "2.30.0",
+  date: "2026-12-10",
   author: "Nguyễn Sơn Nam (Nsnnam)",
   github: "https://github.com/Nsnnam/xml3-duration-checker",
   timezone: "Asia/Ho_Chi_Minh",
   changelog: [
+    {
+      version: "2.30.0",
+      date: "2026-12-10",
+      changes: [
+        "Lưu trữ danh mục 6 bảng Thông tư 12 qua IndexedDB (nsn-xmlcheck-db), khắc phục triệt để lỗi tràn giới hạn 5MB localStorage khi nạp đơn vị lớn hoặc nhiều CSKCB (như 01MG6 với 5.600+ DVKT).",
+        "Sửa hàm đọc Excel TT12 hỗ trợ chuẩn xác ô ngày tháng (Date object) và ô RichText/Formula; hỗ trợ chọn nhiều file Excel 6 bảng cùng lúc.",
+        "Nâng cấp toàn diện tính năng Sao lưu & Khôi phục: hỗ trợ sao lưu/khôi phục toàn bộ hoặc tùy chọn từng phần (Thư viện DVKT/Thuốc/Mã máy, Danh mục 6 bảng TT12 + thứ tự & đơn vị ưu tiên, Danh mục ICD-9-CM, Kế hoạch sửa, Cấu hình kiểm tra/Giao diện/Cột, Telegram Bot) với 2 chế độ Ghi đè hoặc Gộp.",
+      ],
+    },
     {
       version: "2.29.0",
       date: "2026-12-09",

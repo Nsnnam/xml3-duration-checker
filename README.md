@@ -83,7 +83,7 @@ Artifact được tạo tại `releases/web/` và `releases/single-page/xml3-dur
    - Điền dữ liệu và bấm **`📤 Nạp từ Excel`** để nạp danh mục hàng loạt vào hệ thống (lựa chọn chế độ Gộp hoặc Ghi đè).
    - Bấm **`📊 Xuất Excel Thư viện`** để xuất toàn bộ quy tắc ra file Excel.
 4. **Tùy chỉnh cột đa tab**: Bấm **`⚙️ Tùy chỉnh cột`** ở bất kỳ tab nào để ẩn/hiện cột hoặc kéo thả viền tiêu đề cột để thay đổi kích thước.
-5. **Cấu hình & Backup & Telegram**: Nhập Token và Chat ID để gửi báo cáo Excel và file backup qua Telegram.
+5. **Cấu hình & Backup & Telegram**: Hỗ trợ sao lưu và khôi phục **toàn bộ** hoặc **từng phần** dữ liệu ứng dụng (Thư viện DVKT/Thuốc/Mã máy, Danh mục 6 bảng TT12, Danh mục ICD-9-CM, Kế hoạch sửa, Cấu hình kiểm tra/Giao diện/Cột, Telegram Bot) với chế độ Ghi đè hoặc Gộp; đồng thời hỗ trợ gửi báo cáo Excel và file backup qua Telegram.
 
 ## Bảo mật dữ liệu
 
@@ -91,7 +91,7 @@ Artifact được tạo tại `releases/web/` và `releases/single-page/xml3-dur
 
 ## Phiên bản
 
-Phiên bản hiện tại: **2.29.0** · ngày **2026-12-09** · múi giờ **Asia/Ho_Chi_Minh (GMT+7)**. Xem [CHANGELOG.md](CHANGELOG.md) để biết lịch sử thay đổi.
+Phiên bản hiện tại: **2.30.0** · ngày **2026-12-10** · múi giờ **Asia/Ho_Chi_Minh (GMT+7)**. Xem [CHANGELOG.md](CHANGELOG.md) để biết lịch sử thay đổi.
 
 ## Tác giả và hỗ trợ
 

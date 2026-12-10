@@ -15,6 +15,7 @@ import ExcelJS from "exceljs";
 import fileSaver from "file-saver";
 import { formatTimestampForFilename, formatXmlDate } from "./timezone.ts";
 import { DEFAULT_TT12_CATALOGS } from "./tt12-default-data.ts";
+import { idbGet, idbSet } from "./storage-db.ts";
 
 const saveAs =
   typeof fileSaver === "function"
@@ -291,34 +292,73 @@ export function isExcludedDept(maKhoa: string, customList?: string[]): boolean {
   return list.some((item) => item.trim().toUpperCase() === upper);
 }
 
+let inMemoryTt12Catalogs: Record<string, Tt12UnitData> | null = null;
+
+function mergeWithDefaultTt12(
+  parsed: Record<string, Tt12UnitData> | null | undefined,
+): Record<string, Tt12UnitData> {
+  const merged: Record<string, Tt12UnitData> = { ...DEFAULT_TT12_CATALOGS };
+  if (!parsed || typeof parsed !== "object") return merged;
+  for (const [k, v] of Object.entries(parsed)) {
+    if (!v || typeof v !== "object") continue;
+    if (!merged[k]) {
+      merged[k] = v;
+    } else {
+      // Tự động bảo lưu dữ liệu người dùng (kể cả khi mảng rỗng [] do người dùng chủ động xóa)
+      merged[k] = {
+        unit: v.unit || merged[k].unit,
+        bang1: Array.isArray(v.bang1) ? v.bang1 : merged[k].bang1,
+        bang2: Array.isArray(v.bang2) ? v.bang2 : merged[k].bang2,
+        bang3: Array.isArray(v.bang3) ? v.bang3 : merged[k].bang3,
+        bang4: Array.isArray(v.bang4) ? v.bang4 : merged[k].bang4,
+        bang5: Array.isArray(v.bang5) ? v.bang5 : merged[k].bang5,
+        bang6: Array.isArray(v.bang6) ? v.bang6 : merged[k].bang6,
+        updatedAt: v.updatedAt || merged[k].updatedAt,
+      };
+    }
+  }
+  return merged;
+}
+
 /**
- * Tải danh mục TT12 từ localStorage, nếu chưa có thì khởi tạo từ DEFAULT_TT12_CATALOGS
+ * Nạp danh mục TT12 từ IndexedDB (hỗ trợ dung lượng lớn > 5MB, nhiều CSKCB) lên bộ nhớ đệm
+ */
+export async function initTt12CatalogsFromDb(): Promise<Record<string, Tt12UnitData>> {
+  try {
+    const idbData = await idbGet<Record<string, Tt12UnitData>>(TT12_CATALOGS_STORAGE_KEY);
+    if (idbData && typeof idbData === "object") {
+      inMemoryTt12Catalogs = mergeWithDefaultTt12(idbData);
+      return inMemoryTt12Catalogs;
+    }
+    const raw = localStorage.getItem(TT12_CATALOGS_STORAGE_KEY);
+    if (raw) {
+      inMemoryTt12Catalogs = mergeWithDefaultTt12(JSON.parse(raw));
+      await idbSet(TT12_CATALOGS_STORAGE_KEY, inMemoryTt12Catalogs);
+      return inMemoryTt12Catalogs;
+    }
+  } catch {
+    // ignore
+  }
+  if (!inMemoryTt12Catalogs) {
+    inMemoryTt12Catalogs = { ...DEFAULT_TT12_CATALOGS };
+  }
+  return inMemoryTt12Catalogs;
+}
+
+/**
+ * Tải danh mục TT12 (ưu tiên bộ nhớ đệm đã đồng bộ từ IndexedDB, sau đó localStorage và dữ liệu gốc)
  */
 export function loadTt12Catalogs(): Record<string, Tt12UnitData> {
+  if (inMemoryTt12Catalogs) {
+    return inMemoryTt12Catalogs;
+  }
   try {
     const raw = localStorage.getItem(TT12_CATALOGS_STORAGE_KEY);
     if (!raw) {
       return { ...DEFAULT_TT12_CATALOGS };
     }
-    const parsed = JSON.parse(raw);
-    const merged: Record<string, Tt12UnitData> = { ...DEFAULT_TT12_CATALOGS };
-    for (const [k, v] of Object.entries(parsed as Record<string, Tt12UnitData>)) {
-      if (!merged[k]) {
-        merged[k] = v;
-      } else {
-        // Tự động bảo lưu dữ liệu người dùng (kể cả khi mảng rỗng [] do người dùng chủ động xóa)
-        merged[k] = {
-          unit: v.unit || merged[k].unit,
-          bang1: Array.isArray(v.bang1) ? v.bang1 : merged[k].bang1,
-          bang2: Array.isArray(v.bang2) ? v.bang2 : merged[k].bang2,
-          bang3: Array.isArray(v.bang3) ? v.bang3 : merged[k].bang3,
-          bang4: Array.isArray(v.bang4) ? v.bang4 : merged[k].bang4,
-          bang5: Array.isArray(v.bang5) ? v.bang5 : merged[k].bang5,
-          bang6: Array.isArray(v.bang6) ? v.bang6 : merged[k].bang6,
-          updatedAt: v.updatedAt || merged[k].updatedAt,
-        };
-      }
-    }
+    const merged = mergeWithDefaultTt12(JSON.parse(raw));
+    inMemoryTt12Catalogs = merged;
     return merged;
   } catch {
     return { ...DEFAULT_TT12_CATALOGS };
@@ -326,13 +366,34 @@ export function loadTt12Catalogs(): Record<string, Tt12UnitData> {
 }
 
 /**
- * Lưu toàn bộ danh mục TT12 vào localStorage
+ * Lưu toàn bộ danh mục TT12 vào IndexedDB (không giới hạn 5MB) và cố gắng đồng bộ localStorage
+ */
+export async function saveTt12CatalogsAsync(
+  catalogs: Record<string, Tt12UnitData>,
+): Promise<boolean> {
+  inMemoryTt12Catalogs = catalogs;
+  const idbOk = await idbSet(TT12_CATALOGS_STORAGE_KEY, catalogs);
+  try {
+    localStorage.setItem(TT12_CATALOGS_STORAGE_KEY, JSON.stringify(catalogs));
+  } catch {
+    // Bỏ qua lỗi tràn 5MB localStorage vì đã lưu bền vững vào IndexedDB
+  }
+  return idbOk;
+}
+
+/**
+ * Lưu toàn bộ danh mục TT12 (đồng bộ bộ nhớ đệm + kích hoạt ghi IndexedDB)
  */
 export function saveTt12Catalogs(catalogs: Record<string, Tt12UnitData>): void {
+  inMemoryTt12Catalogs = catalogs;
+  void idbSet(TT12_CATALOGS_STORAGE_KEY, catalogs);
   try {
     localStorage.setItem(TT12_CATALOGS_STORAGE_KEY, JSON.stringify(catalogs));
   } catch (err) {
-    console.error("Lỗi khi lưu danh mục Thông tư 12:", err);
+    console.warn(
+      "localStorage đã đầy (>5MB), dữ liệu TT12 đã được lưu an toàn vào IndexedDB:",
+      err,
+    );
   }
 }
 
@@ -1000,7 +1061,30 @@ export async function importTt12FromExcel(
         const colIdx = headerMap[colName.toUpperCase()];
         if (!colIdx) return "";
         const cell = row.getCell(colIdx);
-        return String(cell.value ?? "").trim();
+        const v = cell.value;
+        if (v === null || v === undefined) return "";
+        if (v instanceof Date) {
+          const y = v.getFullYear();
+          const m = String(v.getMonth() + 1).padStart(2, "0");
+          const d = String(v.getDate()).padStart(2, "0");
+          return `${y}${m}${d}`;
+        }
+        if (typeof v === "object") {
+          const obj = v as unknown as Record<string, unknown>;
+          if (Array.isArray(obj.richText)) {
+            return obj.richText
+              .map((rt: { text?: string }) => rt.text || "")
+              .join("")
+              .trim();
+          }
+          if (obj.result !== undefined && obj.result !== null) {
+            return String(obj.result).trim();
+          }
+          if (typeof obj.text === "string") {
+            return obj.text.trim();
+          }
+        }
+        return String(v).trim();
       };
 
       // 1. Bảng 5: Dịch vụ kỹ thuật (Ưu tiên nhận diện trước vì file DVKT xuất từ BHXH thường có các cột thuốc phụ ở cuối)
@@ -1282,7 +1366,7 @@ export async function importTt12FromExcel(
     existing.updatedAt = new Date().toISOString();
 
     catalogs[resolvedMaCskcb] = existing;
-    saveTt12Catalogs(catalogs);
+    await saveTt12CatalogsAsync(catalogs);
 
     const details = [
       b1Items.length > 0 ? `Bảng 1: ${b1Items.length.toLocaleString("vi-VN")} khoa phòng` : "",

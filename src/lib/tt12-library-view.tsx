@@ -9,6 +9,7 @@ import {
   type Tt12Bang4VatTu,
   type Tt12Bang5DichVu,
   loadTt12Catalogs,
+  initTt12CatalogsFromDb,
   saveTt12Catalogs,
   upsertUnitInfo,
   deleteUnitCatalog,
@@ -169,6 +170,13 @@ export function Tt12LibraryView({ onRefreshXmlAudit }: { onRefreshXmlAudit?: () 
   const [catalogs, setCatalogs] = useState<Record<string, Tt12UnitData>>(loadTt12Catalogs);
   const [priorityUnit, setPriorityUnit] = useState<string>(loadTt12PriorityUnit);
   const [unitOrderVersion, setUnitOrderVersion] = useState(0);
+
+  useEffect(() => {
+    void initTt12CatalogsFromDb().then((loaded) => {
+      setCatalogs(loaded);
+      setUnitOrderVersion((v) => v + 1);
+    });
+  }, []);
   const unitList = useMemo(
     () => getOrderedTt12Units(catalogs),
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -444,18 +452,42 @@ export function Tt12LibraryView({ onRefreshXmlAudit }: { onRefreshXmlAudit?: () 
   };
 
   const handleImportExcelFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+    const fileList = e.target.files ? Array.from(e.target.files) : [];
+    if (fileList.length === 0) return;
     try {
-      const res = await importTt12FromExcel(file, selectedMaCskcb);
-      if (res.success) {
-        const updated = loadTt12Catalogs();
-        setCatalogs(updated);
-        if (res.unitMaCskcb) setSelectedMaCskcb(res.unitMaCskcb);
-        showNotice(res.message, "success");
+      let totalSuccessFiles = 0;
+      const summaryParts: string[] = [];
+      const errorParts: string[] = [];
+      let lastUnitCode = selectedMaCskcb;
+
+      for (const file of fileList) {
+        const res = await importTt12FromExcel(file, lastUnitCode);
+        if (res.success) {
+          totalSuccessFiles++;
+          if (res.unitMaCskcb) lastUnitCode = res.unitMaCskcb;
+          const totalRows = Object.values(res.importedCount).reduce((a, b) => a + b, 0);
+          summaryParts.push(`${file.name} (${totalRows.toLocaleString("vi-VN")} dòng)`);
+        } else {
+          errorParts.push(`${file.name}: ${res.message}`);
+        }
+      }
+
+      const updated = loadTt12Catalogs();
+      setCatalogs({ ...updated });
+      if (lastUnitCode) setSelectedMaCskcb(lastUnitCode);
+
+      if (totalSuccessFiles > 0) {
+        const msg =
+          fileList.length === 1
+            ? `Đã nạp thành công ${summaryParts[0]} cho cơ sở KCB ${lastUnitCode}.`
+            : `Đã nạp thành công ${totalSuccessFiles}/${fileList.length} file cho cơ sở KCB ${lastUnitCode}: ${summaryParts.join(", ")}.`;
+        showNotice(
+          errorParts.length > 0 ? `${msg} | Lỗi: ${errorParts.join("; ")}` : msg,
+          "success",
+        );
         onRefreshXmlAudit?.();
       } else {
-        showNotice(res.message, "error");
+        showNotice(errorParts.join(" | ") || "Không nạp được dữ liệu từ file đã chọn.", "error");
       }
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
@@ -800,12 +832,16 @@ export function Tt12LibraryView({ onRefreshXmlAudit }: { onRefreshXmlAudit?: () 
             >
               <span>📊 Xuất Excel CSKCB này</span>
             </button>
-            <label className="rounded-xl bg-teal-700 hover:bg-teal-800 px-3.5 py-1.5 text-xs font-bold text-white shadow-xs flex items-center gap-1.5 transition cursor-pointer">
+            <label
+              className="rounded-xl bg-teal-700 hover:bg-teal-800 px-3.5 py-1.5 text-xs font-bold text-white shadow-xs flex items-center gap-1.5 transition cursor-pointer"
+              title="Có thể chọn 1 hoặc nhiều file Excel (cả 6 bảng cùng lúc)"
+            >
               <span>📥 Nạp Excel TT12</span>
               <input
                 ref={fileInputRef}
                 type="file"
                 accept=".xlsx,.xls"
+                multiple
                 className="hidden"
                 onChange={handleImportExcelFile}
               />

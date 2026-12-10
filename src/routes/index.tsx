@@ -35,6 +35,7 @@ import {
   getValidationWarningCategory,
   WARNING_CATEGORY_CONFIG,
   loadWarningColors,
+  saveWarningColors,
   parseXmlDateTime,
   type BatchAnalysis,
   type Xml3Record,
@@ -69,10 +70,31 @@ import {
   parseBackupJson,
   createLibraryBackupContent,
   createFullConfigBackupContent,
+  ALL_BACKUP_SECTIONS,
+  type BackupSectionKey,
   type TabColumnState,
   type AllTabsColumnConfig,
   type ParsedBackupResult,
 } from "../lib/backup.ts";
+import {
+  initTt12CatalogsFromDb,
+  loadTt12Catalogs,
+  saveTt12CatalogsAsync,
+  loadTt12UnitOrder,
+  saveTt12UnitOrder,
+  loadTt12PriorityUnit,
+  saveTt12PriorityUnit,
+  loadExcludedDepts,
+  saveExcludedDepts,
+  DEFAULT_TT12_PRIORITY_UNIT,
+  DEFAULT_EXCLUDED_DEPTS,
+} from "../lib/tt12-library.ts";
+import { DEFAULT_TT12_CATALOGS } from "../lib/tt12-default-data.ts";
+import {
+  loadIcd9Services,
+  saveIcd9Services,
+  resetIcd9Services,
+} from "../lib/icd9-cm-services-data.ts";
 import { PatientHoverCard, type HoverCardData } from "../lib/patient-hover-card.tsx";
 import { PatientDossierView } from "../lib/patient-dossier-view.tsx";
 import { ThemeFontModal } from "../lib/theme-font-modal.tsx";
@@ -394,6 +416,10 @@ export function HomePage() {
   } | null>(null);
   const [showCorrectionPlanModal, setShowCorrectionPlanModal] = useState(false);
   const [showReportExportModal, setShowReportExportModal] = useState(false);
+
+  useEffect(() => {
+    void initTt12CatalogsFromDb();
+  }, []);
 
   const handleSaveCorrectionItem = (item: CorrectionItem) => {
     const extraItems: CorrectionItem[] = [];
@@ -1385,7 +1411,40 @@ export function HomePage() {
     }
   }
 
-  async function handleSendTelegramBackup(type: "library" | "full") {
+  function buildFullBackupInput() {
+    return {
+      serviceRules,
+      drugRules,
+      machineRules,
+      tt12Catalogs: loadTt12Catalogs(),
+      tt12UnitOrder: loadTt12UnitOrder(),
+      tt12PriorityUnit: loadTt12PriorityUnit(),
+      tt12ExcludedDepts: loadExcludedDepts(),
+      icd9Services: loadIcd9Services(),
+      correctionPlan,
+      groupCodes,
+      telegramConfig,
+      columnsConfig,
+      onlyWarnings,
+      auditConfig: {
+        groupCodes,
+        onlyWarnings,
+        checkTimeOverlap,
+        checkMaBenhKtForDoiTuong,
+        onlyPtttIcd9,
+        minBedOverlapMinutes,
+        warningColors,
+        theme,
+        font,
+        columnsConfig,
+      },
+    };
+  }
+
+  async function handleSendTelegramBackup(
+    type: "library" | "full" | "partial",
+    sections?: BackupSectionKey[],
+  ) {
     if (!telegramConfig.botToken || !telegramConfig.chatId) {
       setNotice("Chưa cấu hình Bot Token hoặc Chat ID trong tab Cấu hình & Backup.");
       return;
@@ -1402,17 +1461,21 @@ export function HomePage() {
         filename = `${formatTimestampForFilename()}_backup_thu_vien_dvkt_thuoc_mamay.json`;
         caption = `💾 <b>BACKUP THƯ VIỆN DỊCH VỤ, THUỐC & MÃ MÁY — NSN_XMLCHECK</b>\n• Số quy tắc DVKT: <b>${serviceRules.length}</b>\n• Số thuốc loại trừ XML2: <b>${drugRules.length}</b>\n• DVKT bắt buộc mã máy: <b>${machineRules.length.toLocaleString("vi-VN")}</b>\n• Thời gian: <b>${new Date().toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" })}</b>`;
       } else {
-        json = createFullConfigBackupContent({
-          serviceRules,
-          drugRules,
-          machineRules,
-          groupCodes,
-          telegramConfig,
-          columnsConfig,
-          onlyWarnings,
-        });
-        filename = `${formatTimestampForFilename()}_backup_cau_hinh_toan_trang.json`;
-        caption = `⚙️ <b>BACKUP CẤU HÌNH TOÀN TRANG — NSN_XMLCHECK</b>\n• Quy tắc DVKT: <b>${serviceRules.length}</b>\n• Thuốc loại trừ XML2: <b>${drugRules.length}</b>\n• DVKT bắt buộc mã máy: <b>${machineRules.length.toLocaleString("vi-VN")}</b>\n• Mã nhóm: <b>${groupCodes.join(", ")}</b>\n• Thời gian: <b>${new Date().toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" })}</b>`;
+        const input = buildFullBackupInput();
+        const activeSecs = sections && sections.length > 0 ? sections : ALL_BACKUP_SECTIONS;
+        json = createFullConfigBackupContent(input, activeSecs);
+        const tt12Count = Object.keys(input.tt12Catalogs || {}).length;
+        filename = `${formatTimestampForFilename()}_${
+          activeSecs.length === ALL_BACKUP_SECTIONS.length
+            ? "backup_toan_bo_ung_dung"
+            : `backup_tuy_chon_${activeSecs.join("_")}`
+        }.json`;
+        caption =
+          `⚙️ <b>BACKUP ${activeSecs.length === ALL_BACKUP_SECTIONS.length ? "TOÀN BỘ ỨNG DỤNG" : "TÙY CHỌN TỪNG PHẦN"} — NSN_XMLCHECK</b>\n` +
+          `• Các phần đã sao lưu: <b>${activeSecs.join(", ")}</b>\n` +
+          `• Quy tắc DVKT: <b>${serviceRules.length}</b> · Thuốc loại trừ: <b>${drugRules.length}</b> · Mã máy: <b>${machineRules.length.toLocaleString("vi-VN")}</b>\n` +
+          `• Đơn vị TT12: <b>${tt12Count} CSKCB</b> · ICD-9-CM: <b>${(input.icd9Services || []).length.toLocaleString("vi-VN")}</b> · Kế hoạch sửa: <b>${correctionPlan.length}</b>\n` +
+          `• Thời gian: <b>${new Date().toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" })}</b>`;
       }
 
       const blob = new Blob([json], { type: "application/json;charset=utf-8" });
@@ -1630,6 +1693,14 @@ export function HomePage() {
           <SettingsBackupView
             telegramConfig={telegramConfig}
             columnsConfig={columnsConfig}
+            backupStats={{
+              serviceCount: serviceRules.length,
+              drugCount: drugRules.length,
+              machineCount: machineRules.length,
+              tt12UnitCount: Object.keys(loadTt12Catalogs()).length,
+              icd9Count: loadIcd9Services().length,
+              planCount: correctionPlan.length,
+            }}
             onOpenColorModal={() => setShowColorModal(true)}
             onSaveTelegramConfig={(cfg) => {
               setTelegramConfig(cfg);
@@ -1648,64 +1719,178 @@ export function HomePage() {
             onResetColumnsForTab={resetTabColumns}
             onResetAllColumns={resetAllColumns}
             onExportLibraryBackup={() => exportLibraryBackup(serviceRules, drugRules, machineRules)}
-            onExportFullBackup={() =>
-              exportFullConfigBackup({
-                serviceRules,
-                drugRules,
-                machineRules,
-                groupCodes,
-                telegramConfig,
-                columnsConfig,
-                onlyWarnings,
-              })
+            onExportFullBackup={(sections) =>
+              exportFullConfigBackup(buildFullBackupInput(), sections)
             }
             onSendTelegramBackup={handleSendTelegramBackup}
             onSendTelegramReport={() => handleSendTelegramReport()}
             hasAnalysis={Boolean(analysis)}
-            onRestoreBackup={(parsed) => {
-              if (parsed.type === "library") {
-                handleSaveAllServiceRules(parsed.serviceRules);
-                handleSaveAllDrugRules(parsed.drugRules || []);
-                if (parsed.machineRules) {
-                  handleSaveMachineRules(parsed.machineRules);
+            onRestoreBackup={async (parsed, selectedSections, restoreMode = "overwrite") => {
+              const sections =
+                selectedSections && selectedSections.length > 0
+                  ? selectedSections
+                  : parsed.availableSections;
+              const restoredLabels: string[] = [];
+
+              if (sections.includes("library")) {
+                if (restoreMode === "merge") {
+                  const sMap = new Map(serviceRules.map((x) => [x.MA_DICH_VU, x]));
+                  parsed.serviceRules.forEach((x) => sMap.set(x.MA_DICH_VU, x));
+                  handleSaveAllServiceRules(Array.from(sMap.values()));
+
+                  const dMap = new Map(drugRules.map((x) => [x.MA_THUOC, x]));
+                  (parsed.drugRules || []).forEach((x) => dMap.set(x.MA_THUOC, x));
+                  handleSaveAllDrugRules(Array.from(dMap.values()));
+
+                  if (parsed.machineRules) {
+                    const mMap = new Map(machineRules.map((x) => [x.code, x]));
+                    parsed.machineRules.forEach((x) => mMap.set(x.code, x));
+                    handleSaveMachineRules(Array.from(mMap.values()));
+                  }
+                } else {
+                  handleSaveAllServiceRules(parsed.serviceRules);
+                  handleSaveAllDrugRules(parsed.drugRules || []);
+                  if (parsed.machineRules) {
+                    handleSaveMachineRules(parsed.machineRules);
+                  }
                 }
-                setNotice(
-                  `Đã khôi phục thành công ${parsed.serviceRules.length} dịch vụ, ${parsed.drugRules?.length || 0} thuốc, ${parsed.machineRules?.length || 0} DVKT mã máy vào thư viện.`,
+                restoredLabels.push(
+                  `Thư viện (${parsed.serviceRules.length} DV, ${parsed.drugRules?.length || 0} thuốc, ${parsed.machineRules?.length || 0} mã máy)`,
                 );
-              } else {
-                handleSaveAllServiceRules(parsed.serviceRules);
-                handleSaveAllDrugRules(parsed.drugRules || []);
-                if (parsed.machineRules) {
-                  handleSaveMachineRules(parsed.machineRules);
-                }
-                if (parsed.groupCodes) setGroupCodes(parsed.groupCodes);
-                if (parsed.telegramConfig) {
-                  setTelegramConfig(parsed.telegramConfig);
-                  saveTelegramConfig(parsed.telegramConfig);
-                }
-                if (parsed.columnsConfig) {
-                  saveColsConfig(parsed.columnsConfig);
-                }
-                if (typeof parsed.onlyWarnings === "boolean") setOnlyWarnings(parsed.onlyWarnings);
-                setNotice("Đã khôi phục toàn bộ cấu hình trang và thư viện dịch vụ/thuốc/mã máy!");
               }
+
+              if (sections.includes("tt12")) {
+                if (parsed.tt12Catalogs) {
+                  if (restoreMode === "merge") {
+                    const current = loadTt12Catalogs();
+                    const merged = { ...current, ...parsed.tt12Catalogs };
+                    await saveTt12CatalogsAsync(merged);
+                  } else {
+                    await saveTt12CatalogsAsync(parsed.tt12Catalogs);
+                  }
+                }
+                if (parsed.tt12UnitOrder) saveTt12UnitOrder(parsed.tt12UnitOrder);
+                if (parsed.tt12PriorityUnit) saveTt12PriorityUnit(parsed.tt12PriorityUnit);
+                if (parsed.tt12ExcludedDepts) saveExcludedDepts(parsed.tt12ExcludedDepts);
+                restoredLabels.push(
+                  `Danh mục 6 bảng TT12 (${Object.keys(parsed.tt12Catalogs || {}).length} CSKCB)`,
+                );
+              }
+
+              if (sections.includes("icd9") && parsed.icd9Services) {
+                if (restoreMode === "merge") {
+                  const map = new Map(loadIcd9Services().map((x) => [x.maDichVu, x]));
+                  parsed.icd9Services.forEach((x) => map.set(x.maDichVu, x));
+                  saveIcd9Services(Array.from(map.values()));
+                } else {
+                  saveIcd9Services(parsed.icd9Services);
+                }
+                restoredLabels.push(`ICD-9-CM (${parsed.icd9Services.length} mã)`);
+              }
+
+              if (sections.includes("correctionPlan") && parsed.correctionPlan) {
+                if (restoreMode === "merge") {
+                  handleSaveCorrectionItems(parsed.correctionPlan);
+                } else {
+                  setCorrectionPlan(parsed.correctionPlan);
+                  saveCorrectionPlan(parsed.correctionPlan);
+                }
+                restoredLabels.push(`Kế hoạch sửa (${parsed.correctionPlan.length} mục)`);
+              }
+
+              if (sections.includes("auditConfig")) {
+                const ac = parsed.auditConfig;
+                const nextGroups = parsed.groupCodes || ac?.groupCodes;
+                if (nextGroups) setGroupCodes(nextGroups);
+                const nextCols = parsed.columnsConfig || ac?.columnsConfig;
+                if (nextCols) saveColsConfig(nextCols);
+                const nextOnlyWarn =
+                  typeof parsed.onlyWarnings === "boolean" ? parsed.onlyWarnings : ac?.onlyWarnings;
+                if (typeof nextOnlyWarn === "boolean") setOnlyWarnings(nextOnlyWarn);
+                if (typeof ac?.checkTimeOverlap === "boolean") {
+                  setCheckTimeOverlap(ac.checkTimeOverlap);
+                  localStorage.setItem(
+                    CHECK_TIME_OVERLAP_STORAGE_KEY,
+                    JSON.stringify(ac.checkTimeOverlap),
+                  );
+                }
+                if (typeof ac?.checkMaBenhKtForDoiTuong === "boolean") {
+                  setCheckMaBenhKtForDoiTuong(ac.checkMaBenhKtForDoiTuong);
+                  localStorage.setItem(
+                    CHECK_MA_BENH_KT_STORAGE_KEY,
+                    JSON.stringify(ac.checkMaBenhKtForDoiTuong),
+                  );
+                }
+                if (typeof ac?.onlyPtttIcd9 === "boolean") {
+                  setOnlyPtttIcd9(ac.onlyPtttIcd9);
+                  localStorage.setItem(ONLY_PTTT_ICD9_STORAGE_KEY, JSON.stringify(ac.onlyPtttIcd9));
+                }
+                if (typeof ac?.minBedOverlapMinutes === "number") {
+                  setMinBedOverlapMinutes(ac.minBedOverlapMinutes);
+                  localStorage.setItem(
+                    MIN_BED_OVERLAP_MINUTES_STORAGE_KEY,
+                    JSON.stringify(ac.minBedOverlapMinutes),
+                  );
+                }
+                if (ac?.warningColors) {
+                  setWarningColors(ac.warningColors);
+                  saveWarningColors(ac.warningColors);
+                }
+                if (ac?.theme || ac?.font) {
+                  const t = (ac.theme as ThemeId) || theme;
+                  const f = (ac.font as FontId) || font;
+                  setTheme(t);
+                  setFont(f);
+                  saveTheme(t);
+                  saveFont(f);
+                  applyThemeAndFont(t, f);
+                }
+                restoredLabels.push("Cấu hình kiểm tra & Giao diện/Cột");
+              }
+
+              if (sections.includes("telegram") && parsed.telegramConfig) {
+                setTelegramConfig(parsed.telegramConfig);
+                saveTelegramConfig(parsed.telegramConfig);
+                restoredLabels.push("Telegram Bot");
+              }
+
+              setNotice(
+                `✅ Đã khôi phục (${restoreMode === "merge" ? "Gộp" : "Ghi đè"}): ${restoredLabels.join(", ")}!`,
+              );
             }}
-            onResetAllDefaults={() => {
+            onResetAllDefaults={async () => {
               if (
-                window.confirm("Bạn có chắc chắn muốn đặt lại toàn bộ cài đặt và xóa thư viện?")
+                window.confirm(
+                  "Bạn có chắc chắn muốn đặt lại toàn bộ cài đặt, kế hoạch và danh mục về mặc định?",
+                )
               ) {
                 localStorage.removeItem(SERVICE_RULES_KEY);
                 localStorage.removeItem(DRUG_RULES_KEY);
                 localStorage.removeItem(MANDATORY_MACHINE_KEY);
                 localStorage.removeItem(TELEGRAM_CONFIG_KEY);
                 localStorage.removeItem(COLUMNS_CONFIG_KEY);
+                localStorage.removeItem(CHECK_TIME_OVERLAP_STORAGE_KEY);
+                localStorage.removeItem(CHECK_MA_BENH_KT_STORAGE_KEY);
+                localStorage.removeItem(ONLY_PTTT_ICD9_STORAGE_KEY);
+                localStorage.removeItem(MIN_BED_OVERLAP_MINUTES_STORAGE_KEY);
+                await saveTt12CatalogsAsync(DEFAULT_TT12_CATALOGS);
+                saveTt12PriorityUnit(DEFAULT_TT12_PRIORITY_UNIT);
+                saveTt12UnitOrder([DEFAULT_TT12_PRIORITY_UNIT, "26066"]);
+                saveExcludedDepts([...DEFAULT_EXCLUDED_DEPTS]);
+                resetIcd9Services();
                 setServiceRules([]);
                 setDrugRules([]);
                 setMachineRules([...DEFAULT_MANDATORY_MACHINE_SERVICES]);
                 setGroupCodes([...DEFAULT_GROUP_CODES]);
+                setCheckTimeOverlap(true);
+                setCheckMaBenhKtForDoiTuong(false);
+                setOnlyPtttIcd9(true);
+                setMinBedOverlapMinutes(60);
                 setTelegramConfig({ ...loadTelegramConfig() });
                 setColumnsConfig(getDefaultColumnsConfig());
-                setNotice("Đã đặt lại toàn bộ cài đặt về mặc định.");
+                setCorrectionPlan([]);
+                saveCorrectionPlan([]);
+                setNotice("Đã đặt lại toàn bộ cài đặt và danh mục về mặc định.");
               }
             }}
           />
@@ -7967,6 +8152,7 @@ function LibraryView({
 function SettingsBackupView({
   telegramConfig,
   columnsConfig,
+  backupStats,
   onSaveTelegramConfig,
   onTestTelegram,
   onResetColumnsForTab,
@@ -7982,6 +8168,14 @@ function SettingsBackupView({
 }: {
   telegramConfig: TelegramConfig;
   columnsConfig: AllTabsColumnConfig;
+  backupStats?: {
+    serviceCount: number;
+    drugCount: number;
+    machineCount: number;
+    tt12UnitCount: number;
+    icd9Count: number;
+    planCount: number;
+  };
   onSaveTelegramConfig: (cfg: TelegramConfig) => void;
   onTestTelegram: (
     token: string,
@@ -7991,11 +8185,18 @@ function SettingsBackupView({
   onResetColumnsForTab: (tab: AlertTab) => void;
   onResetAllColumns: () => void;
   onExportLibraryBackup: () => void;
-  onExportFullBackup: () => void;
-  onSendTelegramBackup: (type: "library" | "full") => void;
+  onExportFullBackup: (sections?: BackupSectionKey[]) => void;
+  onSendTelegramBackup: (
+    type: "library" | "full" | "partial",
+    sections?: BackupSectionKey[],
+  ) => void;
   onSendTelegramReport: () => void;
   hasAnalysis: boolean;
-  onRestoreBackup: (parsed: ParsedBackupResult) => void;
+  onRestoreBackup: (
+    parsed: ParsedBackupResult,
+    selectedSections?: BackupSectionKey[],
+    restoreMode?: "overwrite" | "merge",
+  ) => void | Promise<void>;
   onResetAllDefaults: () => void;
   onOpenColorModal?: () => void;
 }) {
@@ -8006,6 +8207,15 @@ function SettingsBackupView({
   const [autoSend, setAutoSend] = useState(telegramConfig.autoSendOnAnalysis);
   const [isTesting, setIsTesting] = useState(false);
   const [restoreNotice, setRestoreNotice] = useState("");
+  const [selectedBackupSections, setSelectedBackupSections] = useState<BackupSectionKey[]>([
+    ...ALL_BACKUP_SECTIONS,
+  ]);
+  const [pendingRestore, setPendingRestore] = useState<{
+    fileName: string;
+    parsed: ParsedBackupResult;
+    selectedSections: BackupSectionKey[];
+    restoreMode: "overwrite" | "merge";
+  } | null>(null);
 
   const handleSaveTelegram = (e: React.FormEvent) => {
     e.preventDefault();
@@ -8033,19 +8243,87 @@ function SettingsBackupView({
     try {
       const text = await file.text();
       const parsed = parseBackupJson(text);
-      onRestoreBackup(parsed);
+      setPendingRestore({
+        fileName: file.name,
+        parsed,
+        selectedSections: [...parsed.availableSections],
+        restoreMode: "overwrite",
+      });
       setRestoreNotice(
-        `✅ Khôi phục thành công từ file [${file.name}]: ${
-          parsed.type === "library" ? "Thư viện dịch vụ & thuốc" : "Toàn bộ cấu hình"
-        } (${parsed.itemCount} mục).`,
+        `📂 Đã đọc file [${file.name}]. Vui lòng chọn các phần muốn khôi phục bên dưới rồi bấm "Xác nhận Khôi phục".`,
       );
     } catch (err) {
+      setPendingRestore(null);
       setRestoreNotice(
         `❌ Lỗi khi đọc file backup: ${err instanceof Error ? err.message : "Định dạng không hợp lệ"}`,
       );
     }
     e.target.value = "";
   };
+
+  const handleConfirmRestore = async () => {
+    if (!pendingRestore || pendingRestore.selectedSections.length === 0) return;
+    await onRestoreBackup(
+      pendingRestore.parsed,
+      pendingRestore.selectedSections,
+      pendingRestore.restoreMode,
+    );
+    setRestoreNotice(
+      `✅ Đã khôi phục thành công ${pendingRestore.selectedSections.length} phần dữ liệu từ file [${pendingRestore.fileName}] (${pendingRestore.restoreMode === "merge" ? "Gộp" : "Ghi đè"}).`,
+    );
+    setPendingRestore(null);
+  };
+
+  const toggleBackupSection = (sec: BackupSectionKey) => {
+    setSelectedBackupSections((prev) =>
+      prev.includes(sec) ? prev.filter((x) => x !== sec) : [...prev, sec],
+    );
+  };
+
+  const BACKUP_SECTION_META: {
+    key: BackupSectionKey;
+    label: string;
+    desc: string;
+  }[] = [
+    {
+      key: "library",
+      label: "Thư viện DVKT, Thuốc & Mã máy",
+      desc: backupStats
+        ? `${backupStats.serviceCount} DVKT · ${backupStats.drugCount} thuốc loại trừ · ${backupStats.machineCount.toLocaleString("vi-VN")} mã máy`
+        : "Quy tắc thời lượng DVKT, thuốc loại trừ XML2, DVKT bắt buộc mã máy",
+    },
+    {
+      key: "tt12",
+      label: "Danh mục 6 bảng Thông tư 12",
+      desc: backupStats
+        ? `${backupStats.tt12UnitCount} Cơ sở KCB (kèm thứ tự sắp xếp, đơn vị ưu tiên & khoa loại trừ)`
+        : "Toàn bộ 6 bảng của các CSKCB, thứ tự sắp xếp & đơn vị ưu tiên",
+    },
+    {
+      key: "icd9",
+      label: "Danh mục ánh xạ ICD-9-CM (QĐ 1184)",
+      desc: backupStats
+        ? `${backupStats.icd9Count.toLocaleString("vi-VN")} DVKT ánh xạ ICD-9-CM`
+        : "Danh mục chuyển đổi MA_PTTT_QT",
+    },
+    {
+      key: "correctionPlan",
+      label: "Kế hoạch chỉnh sửa tự động",
+      desc: backupStats
+        ? `${backupStats.planCount} mục chỉnh sửa đang lưu`
+        : "Danh sách các mục đã chỉnh sửa chờ xuất sang Extension",
+    },
+    {
+      key: "auditConfig",
+      label: "Cấu hình kiểm tra, Màu sắc, Cột & Giao diện",
+      desc: "Mã nhóm, trùng khoảng TG, ngưỡng ngày giường, màu cảnh báo, bảng cột, theme/font",
+    },
+    {
+      key: "telegram",
+      label: "Cấu hình Telegram Bot",
+      desc: "Bot Token, Chat ID, API Host và tùy chọn tự động gửi",
+    },
+  ];
 
   return (
     <div className="space-y-6">
@@ -8275,20 +8553,115 @@ function SettingsBackupView({
           </div>
 
           <div className="space-y-3 pt-2">
-            <div className="rounded-2xl border border-slate-100 bg-slate-50 p-4 flex items-center justify-between gap-3">
+            <div className="rounded-2xl border border-teal-200 bg-teal-50/70 p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div className="font-bold text-teal-950 text-xs">
+                    Sao lưu Toàn bộ hoặc Tùy chọn từng phần
+                  </div>
+                  <div className="text-[11px] text-teal-800">
+                    Chọn từng hạng mục dữ liệu muốn sao lưu ra file JSON
+                  </div>
+                </div>
+                <div className="flex gap-2 text-[11px] font-bold">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedBackupSections([...ALL_BACKUP_SECTIONS])}
+                    className="text-teal-700 hover:underline cursor-pointer"
+                  >
+                    Chọn tất cả
+                  </button>
+                  <span className="text-slate-300">|</span>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedBackupSections([])}
+                    className="text-slate-500 hover:underline cursor-pointer"
+                  >
+                    Bỏ chọn
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {BACKUP_SECTION_META.map((sec) => {
+                  const checked = selectedBackupSections.includes(sec.key);
+                  return (
+                    <label
+                      key={sec.key}
+                      className={`flex items-start gap-2 rounded-xl border p-2.5 cursor-pointer transition text-xs ${
+                        checked
+                          ? "border-teal-500 bg-white shadow-2xs"
+                          : "border-slate-200 bg-slate-50/80 opacity-75"
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() => toggleBackupSection(sec.key)}
+                        className="mt-0.5 h-3.5 w-3.5 rounded accent-teal-700 cursor-pointer"
+                      />
+                      <div className="min-w-0">
+                        <div className="font-bold text-slate-800 leading-tight">{sec.label}</div>
+                        <div className="text-[10.5px] text-slate-500 mt-0.5 leading-snug">
+                          {sec.desc}
+                        </div>
+                      </div>
+                    </label>
+                  );
+                })}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                <button
+                  type="button"
+                  disabled={selectedBackupSections.length === 0}
+                  onClick={() => onExportFullBackup(selectedBackupSections)}
+                  className="rounded-lg bg-teal-700 px-3.5 py-2 text-xs font-bold text-white hover:bg-teal-800 disabled:opacity-40 disabled:cursor-not-allowed shadow-sm cursor-pointer"
+                >
+                  💾 Tải JSON ({selectedBackupSections.length}/{ALL_BACKUP_SECTIONS.length} phần)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onExportFullBackup([...ALL_BACKUP_SECTIONS])}
+                  className="rounded-lg border border-teal-700 bg-white px-3 py-2 text-xs font-bold text-teal-800 hover:bg-teal-50 cursor-pointer"
+                >
+                  📦 Backup Toàn Bộ (Tất cả)
+                </button>
+                {botToken && chatId && (
+                  <button
+                    type="button"
+                    disabled={selectedBackupSections.length === 0}
+                    onClick={() =>
+                      onSendTelegramBackup(
+                        selectedBackupSections.length === ALL_BACKUP_SECTIONS.length
+                          ? "full"
+                          : "partial",
+                        selectedBackupSections,
+                      )
+                    }
+                    className="rounded-lg bg-[#229ED9] px-3 py-2 text-xs font-bold text-white hover:bg-[#1e8ec3] disabled:opacity-40 cursor-pointer"
+                    title="Gửi file backup đã chọn qua Telegram"
+                  >
+                    ✈️ Gửi Telegram
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="rounded-2xl border border-slate-100 bg-slate-50 p-3.5 flex items-center justify-between gap-3">
               <div>
                 <div className="font-bold text-slate-800 text-xs">
-                  Backup Thư viện (DVKT & Thuốc)
+                  Backup nhanh Thư viện (DVKT, Thuốc & Mã máy)
                 </div>
                 <div className="text-[11px] text-slate-500">
-                  Sao lưu quy tắc DVKT và danh mục thuốc loại trừ XML2
+                  Chỉ xuất file JSON riêng cho quy tắc thời lượng DVKT, thuốc loại trừ & mã máy
                 </div>
               </div>
               <div className="flex gap-1.5">
                 <button
                   type="button"
                   onClick={onExportLibraryBackup}
-                  className="rounded-lg bg-teal-700 px-3 py-1.5 text-xs font-bold text-white hover:bg-teal-800 shadow-sm"
+                  className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-100 shadow-2xs cursor-pointer"
                 >
                   Tải JSON
                 </button>
@@ -8296,36 +8669,8 @@ function SettingsBackupView({
                   <button
                     type="button"
                     onClick={() => onSendTelegramBackup("library")}
-                    className="rounded-lg bg-[#229ED9] px-2.5 py-1.5 text-xs font-bold text-white hover:bg-[#1e8ec3]"
+                    className="rounded-lg bg-[#229ED9] px-2.5 py-1.5 text-xs font-bold text-white hover:bg-[#1e8ec3] cursor-pointer"
                     title="Gửi file backup thư viện qua Telegram"
-                  >
-                    Telegram
-                  </button>
-                )}
-              </div>
-            </div>
-
-            <div className="rounded-2xl border border-slate-100 bg-slate-50 p-4 flex items-center justify-between gap-3">
-              <div>
-                <div className="font-bold text-slate-800 text-xs">Backup Cấu hình Toàn Trang</div>
-                <div className="text-[11px] text-slate-500">
-                  Bao gồm thư viện, thuốc loại trừ, cấu hình cột 4 tab & Telegram
-                </div>
-              </div>
-              <div className="flex gap-1.5">
-                <button
-                  type="button"
-                  onClick={onExportFullBackup}
-                  className="rounded-lg bg-teal-700 px-3 py-1.5 text-xs font-bold text-white hover:bg-teal-800 shadow-sm"
-                >
-                  Tải JSON
-                </button>
-                {botToken && chatId && (
-                  <button
-                    type="button"
-                    onClick={() => onSendTelegramBackup("full")}
-                    className="rounded-lg bg-[#229ED9] px-2.5 py-1.5 text-xs font-bold text-white hover:bg-[#1e8ec3]"
-                    title="Gửi file backup toàn trang qua Telegram"
                   >
                     Telegram
                   </button>
@@ -8344,21 +8689,121 @@ function SettingsBackupView({
             <div>
               <h3 className="font-bold text-slate-900">Khôi phục từ File (Restore)</h3>
               <p className="text-xs text-slate-500">
-                Nạp file backup JSON thư viện hoặc cấu hình toàn trang đã lưu trước đó.
+                Nạp file backup JSON toàn bộ hoặc từng phần; cho phép chọn phần khôi phục và chế độ
+                Ghi đè / Gộp.
               </p>
             </div>
           </div>
 
-          <label className="flex min-h-28 cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed border-slate-300 bg-slate-50 px-4 text-center transition hover:border-teal-500 hover:bg-teal-50">
+          <label className="flex min-h-24 cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed border-slate-300 bg-slate-50 px-4 py-3 text-center transition hover:border-teal-500 hover:bg-teal-50">
             <span className="text-2xl">📁</span>
             <span className="mt-1 text-xs font-bold text-teal-800">
               Bấm để chọn file backup (.json)
             </span>
             <span className="mt-0.5 text-[11px] text-slate-400">
-              Hỗ trợ cả file backup thư viện và backup toàn trang
+              Hỗ trợ file backup toàn bộ, từng phần, thư viện cũ và cấu hình trang
             </span>
             <input type="file" accept=".json" className="hidden" onChange={handleFileUpload} />
           </label>
+
+          {pendingRestore && (
+            <div className="rounded-2xl border border-teal-300 bg-teal-50/60 p-4 space-y-3 text-xs animate-in fade-in">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="font-black text-teal-950">
+                  📋 Xem trước file: <span className="font-mono">{pendingRestore.fileName}</span>
+                </div>
+                <div className="flex items-center gap-2 text-[11px] font-bold">
+                  <label className="flex items-center gap-1 cursor-pointer">
+                    <input
+                      type="radio"
+                      name="restore-mode"
+                      checked={pendingRestore.restoreMode === "overwrite"}
+                      onChange={() =>
+                        setPendingRestore((prev) =>
+                          prev ? { ...prev, restoreMode: "overwrite" } : null,
+                        )
+                      }
+                    />
+                    Ghi đè
+                  </label>
+                  <label className="flex items-center gap-1 cursor-pointer">
+                    <input
+                      type="radio"
+                      name="restore-mode"
+                      checked={pendingRestore.restoreMode === "merge"}
+                      onChange={() =>
+                        setPendingRestore((prev) =>
+                          prev ? { ...prev, restoreMode: "merge" } : null,
+                        )
+                      }
+                    />
+                    Gộp (Merge)
+                  </label>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {pendingRestore.parsed.availableSections.map((sec) => {
+                  const checked = pendingRestore.selectedSections.includes(sec);
+                  const labelMap: Record<BackupSectionKey, string> = {
+                    library: `Thư viện (${pendingRestore.parsed.serviceRules.length} DV, ${pendingRestore.parsed.drugRules.length} thuốc, ${pendingRestore.parsed.machineRules?.length || 0} mã máy)`,
+                    tt12: `Danh mục 6 bảng TT12 (${Object.keys(pendingRestore.parsed.tt12Catalogs || {}).length} CSKCB)`,
+                    icd9: `Danh mục ICD-9-CM (${pendingRestore.parsed.icd9Services?.length || 0} mã)`,
+                    correctionPlan: `Kế hoạch sửa (${pendingRestore.parsed.correctionPlan?.length || 0} mục)`,
+                    auditConfig: "Cấu hình kiểm tra, Màu sắc, Cột & Giao diện",
+                    telegram: "Cấu hình Telegram Bot",
+                  };
+                  return (
+                    <label
+                      key={sec}
+                      className={`flex items-center gap-2 rounded-xl border p-2 cursor-pointer ${
+                        checked
+                          ? "border-teal-500 bg-white font-bold"
+                          : "border-slate-200 bg-slate-50"
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() =>
+                          setPendingRestore((prev) =>
+                            prev
+                              ? {
+                                  ...prev,
+                                  selectedSections: prev.selectedSections.includes(sec)
+                                    ? prev.selectedSections.filter((x) => x !== sec)
+                                    : [...prev.selectedSections, sec],
+                                }
+                              : null,
+                          )
+                        }
+                        className="h-3.5 w-3.5 accent-teal-700"
+                      />
+                      <span className="text-[11px] text-slate-800">{labelMap[sec]}</span>
+                    </label>
+                  );
+                })}
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setPendingRestore(null)}
+                  className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-600 hover:bg-slate-50 cursor-pointer"
+                >
+                  Hủy
+                </button>
+                <button
+                  type="button"
+                  disabled={pendingRestore.selectedSections.length === 0}
+                  onClick={handleConfirmRestore}
+                  className="rounded-lg bg-teal-700 px-4 py-1.5 text-xs font-bold text-white hover:bg-teal-800 disabled:opacity-40 cursor-pointer"
+                >
+                  ✓ Xác nhận Khôi phục ({pendingRestore.selectedSections.length} phần)
+                </button>
+              </div>
+            </div>
+          )}
 
           {restoreNotice && (
             <div className="rounded-xl bg-slate-100 p-3 text-xs text-slate-800 font-medium">

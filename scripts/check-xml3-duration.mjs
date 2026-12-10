@@ -49,6 +49,7 @@ import {
   matchesTextFilter,
 } from "../src/lib/timezone.ts";
 import {
+  ALL_BACKUP_SECTIONS,
   parseBackupJson,
   createLibraryBackupContent,
   createFullConfigBackupContent,
@@ -2810,6 +2811,120 @@ assert.equal(resolvedSpecificCode?.unit.maCskcb, "26066");
 const resolvedEmptyCatalog = resolveUnitCatalogForAudit("", {});
 assert.equal(resolvedEmptyCatalog, undefined);
 
+// 34. Kiểm tra sao lưu & khôi phục toàn bộ và từng phần (v2.30.0)
+const fullBackupSampleInput = {
+  serviceRules: [
+    {
+      MA_DICH_VU: "18.0191.0040",
+      TEN_DICH_VU: "Chụp CLVT lồng ngực",
+      minMinutes: 5,
+      maxMinutes: 70,
+    },
+  ],
+  drugRules: [
+    {
+      MA_THUOC: "40.123",
+      TEN_THUOC: "Paracetamol",
+      excluded: true,
+    },
+  ],
+  machineRules: [
+    {
+      MA_DICH_VU: "18.0191.0040",
+      TEN_DICH_VU: "Chụp CLVT lồng ngực",
+    },
+  ],
+  tt12Catalogs: {
+    "01MG6": {
+      unit: { maCskcb: "01MG6", tenCskcb: "PKĐK 01MG6", capKcb: "ban_dau" },
+      bang1: [
+        {
+          maKhoa: "K01",
+          tenKhoa: "Khoa Khám bệnh",
+          banKham: "P1",
+          giuongPd: "",
+          giuongHstc: "",
+          giuongHscc: "",
+          ldk: "",
+          ghiChu: "",
+        },
+      ],
+      bang2: [],
+      bang3: [],
+      bang4: [],
+      bang5: [],
+      bang6: [],
+    },
+  },
+  tt12UnitOrder: ["26193", "01MG6"],
+  tt12PriorityUnit: "26193",
+  tt12ExcludedDepts: ["K12"],
+  icd9Services: [
+    {
+      maDichVu: "08.0001",
+      tenDichVu: "Phẫu thuật mẫu",
+      maPtttQt: "12.34",
+      tenPtttQt: "Sample ICD9",
+      nhom: "8",
+    },
+  ],
+  correctionPlan: [
+    {
+      id: "cp1",
+      target: "XML3",
+      maLk: "LK001",
+      maBn: "BN001",
+      hoTen: "NGUYỄN VĂN A",
+      maDichVu: "08.0001",
+      tenDichVu: "Phẫu thuật mẫu",
+      field: "MA_PTTT_QT",
+      oldValue: "",
+      newValue: "12.34",
+      reason: "Test",
+      createdAt: "2026-12-10T00:00:00Z",
+    },
+  ],
+  groupCodes: ["1", "8", "18"],
+  onlyWarnings: true,
+  auditConfig: {
+    onlyWarnings: true,
+    checkTimeOverlap: true,
+    onlyPtttIcd9: true,
+    minBedOverlapMinutes: 45,
+    theme: "emerald",
+  },
+  telegramConfig: {
+    botToken: "123:abc",
+    chatId: "999",
+    enabled: true,
+  },
+};
+
+const partialJson = createFullConfigBackupContent(fullBackupSampleInput, [
+  "tt12",
+  "icd9",
+  "correctionPlan",
+]);
+const parsedPartial = parseBackupJson(partialJson);
+assert.equal(parsedPartial.type, "partial");
+assert.deepEqual(parsedPartial.availableSections.sort(), ["correctionPlan", "icd9", "tt12"]);
+assert.equal(parsedPartial.tt12Catalogs?.["01MG6"]?.bang1?.length, 1);
+assert.equal(parsedPartial.tt12PriorityUnit, "26193");
+assert.deepEqual(parsedPartial.tt12ExcludedDepts, ["K12"]);
+assert.equal(parsedPartial.icd9Services?.length, 1);
+assert.equal(parsedPartial.correctionPlan?.length, 1);
+assert.equal(parsedPartial.serviceRules.length, 0);
+assert.equal(parsedPartial.auditConfig, undefined);
+assert.equal(parsedPartial.telegramConfig, undefined);
+
+const modularFullJson = createFullConfigBackupContent(fullBackupSampleInput, ALL_BACKUP_SECTIONS);
+const parsedModularFull = parseBackupJson(modularFullJson);
+assert.equal(parsedModularFull.type, "full");
+assert.equal(parsedModularFull.availableSections.length, ALL_BACKUP_SECTIONS.length);
+assert.equal(parsedModularFull.serviceRules.length, 1);
+assert.equal(parsedModularFull.auditConfig?.minBedOverlapMinutes, 45);
+assert.equal(parsedModularFull.telegramConfig?.chatId, "999");
+
 console.log(
-  "All tests passed: XML1 CCCD validation, Z00.0 & Z30.1 validation, XML3 duplicate machine time validation, XML7 NGOAITRU_TUNGAY < NGAY_RA validation (+1 day suggestion), duplicate machine excel export, KT251 bed sharing & multi-day & minute duplicate validation & workbook export, warning colors & column filter/sort helpers, TT01 Appendix 2 & QĐ 3276 MA_DOITUONG_KCB validation, XML14 MA_DOITUONG_KCB cross-validation (QĐ 3176), TT12 Bảng 6 machine catalog audit, TT12 Bảng 1 multi-department ';' validation, TT12 unit ordering & priority 26193, interval overlap detection, Vietnamese tone search, ICD-9-CM Volume 3 (onlyPtttIcd9 group 8 & 18 audit), and minSamePatientBedOverlapMinutes threshold OK",
+  "All tests passed: XML1 CCCD validation, Z00.0 & Z30.1 validation, XML3 duplicate machine time validation, XML7 NGOAITRU_TUNGAY < NGAY_RA validation (+1 day suggestion), duplicate machine excel export, KT251 bed sharing & multi-day & minute duplicate validation & workbook export, warning colors & column filter/sort helpers, TT01 Appendix 2 & QĐ 3276 MA_DOITUONG_KCB validation, XML14 MA_DOITUONG_KCB cross-validation (QĐ 3176), TT12 Bảng 6 machine catalog audit, TT12 Bảng 1 multi-department ';' validation, TT12 unit ordering & priority 26193, interval overlap detection, Vietnamese tone search, ICD-9-CM Volume 3 (onlyPtttIcd9 group 8 & 18 audit), minSamePatientBedOverlapMinutes threshold, and modular/full backup-restore OK",
 );
